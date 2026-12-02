@@ -102,8 +102,9 @@ the dynamics.
   number of real and imaginary axes, round-trip error on all axes, split-half
   reliability.
 - Woelfel's reference material (Huey package, Fortran sources, Fink papers)
-  lives outside the repository. Do not commit it. Never run the compiled
-  binaries in it; compile from source if a reference run is needed.
+  lives outside the repository (on Oscar's PC: `Hebbian Models\Reference`).
+  Do not commit it. Oscar permits running its programs, compiled binaries
+  included, for reference runs.
 
 ## 10. Design decisions (decided by Oscar, November 2026)
 

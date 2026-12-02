@@ -143,7 +143,8 @@ impl Dynamics {
             *x += *v + d;
             *v = 0.0;
         }
-        self.weight.fill(0.0);
-        self.held.fill(false);
+        // Nothing staged is kept: a saved and reloaded state compares equal.
+        self.weight.clear();
+        self.held.clear();
     }
 }
