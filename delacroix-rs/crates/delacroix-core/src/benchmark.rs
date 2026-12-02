@@ -64,6 +64,7 @@ impl Default for Settings {
 /// Rank measures of one scorer on one task.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Ranks {
+    /// Positions scored.
     pub positions: usize,
     /// Share with the true token first.
     pub top1: f64,
@@ -76,6 +77,7 @@ pub struct Ranks {
 /// Reconstruction measures of one scorer.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Rebuilt {
+    /// Sentences rebuilt.
     pub sentences: usize,
     /// Share of regenerated positions equal to the original.
     pub token_accuracy: f64,
@@ -85,13 +87,16 @@ pub struct Rebuilt {
     pub prefix: f64,
 }
 
+/// One scorer's results.
 #[derive(Clone, Debug, Serialize)]
 pub struct ScorerResult {
+    /// The scorer ([`SCORERS`]).
     pub name: String,
     /// Task A (absent for content-only scorers).
     pub next_token: Option<Ranks>,
     /// Task B.
     pub next_content_word: Ranks,
+    /// Reconstruction.
     pub reconstruction: Rebuilt,
 }
 
@@ -99,36 +104,52 @@ pub struct ScorerResult {
 /// (word, raw score) and the target's expected rank.
 #[derive(Clone, Debug, Serialize)]
 pub struct Shown {
+    /// The sentence so far.
     pub context: String,
+    /// The token the text has next.
     pub target: String,
+    /// Per scorer: name, top candidates (word, raw score), the target's expected rank.
     pub models: Vec<(String, Vec<(String, f64)>, Option<f64>)>,
 }
 
 /// One reconstructed sentence, for the viewer: per scorer what it said.
 #[derive(Clone, Debug, Serialize)]
 pub struct Sentence {
+    /// The original sentence.
     pub original: String,
+    /// Per scorer: name and what it said.
     pub models: Vec<(String, String)>,
 }
 
 /// Bytes the scorers' learned tables take: the budget for a comparison model.
 #[derive(Clone, Debug, Serialize)]
 pub struct Memory {
+    /// Counted word order.
     pub ngram_bytes: usize,
+    /// Forward links `F`.
     pub forward_links_bytes: usize,
+    /// Links spreading activation runs through.
     pub spread_links_bytes: usize,
+    /// All of them.
     pub total_bytes: usize,
 }
 
 /// The whole report (the comparison model writes the same shape).
 #[derive(Clone, Debug, Serialize)]
 pub struct Report {
+    /// Which model wrote it.
     pub model: String,
+    /// Memory the scorers use.
     pub memory: Memory,
+    /// Held-out tokens scored.
     pub tokens_scored: usize,
+    /// Share of held-out tokens that are `OTHER` (not scored).
     pub out_of_vocabulary: f64,
+    /// Per scorer.
     pub results: Vec<ScorerResult>,
+    /// The first positions with their candidates.
     pub positions: Vec<Shown>,
+    /// The first reconstructed sentences.
     pub sentences: Vec<Sentence>,
 }
 
@@ -138,15 +159,23 @@ pub struct Tokens {
     /// Written form of every token: `0..content` concepts, then grammar
     /// words, then `end` (".") and `other`.
     pub surfaces: Vec<String>,
+    /// Number of concept tokens.
     pub content: u32,
+    /// The sentence-end token.
     pub end: u32,
+    /// The token for a word outside the vocabulary.
     pub other: u32,
+    /// Bytes the Delacroix scorers take: the comparison model's budget.
     pub budget_bytes: usize,
+    /// Tokens given before reconstruction.
     pub prompt: usize,
+    /// The training text as tokens.
     pub train: Vec<u32>,
+    /// The held-out text as tokens.
     pub test: Vec<u32>,
 }
 
+/// Bytes each part of the scorers' tables takes.
 pub fn memory(engine: &Engine) -> Memory {
     let n2 = engine.vocab().len().pow(2) * 4;
     let ngram_bytes = engine.model().grammar.bytes();
