@@ -200,7 +200,7 @@ fn chat_messages_during_training_survive_the_new_engine() {
     s.wait_for_worker();
     let said = format!("{a} is {b}");
     assert!(s.engine.state().messages.iter().any(|m| m.message.text == said), "{said} survives");
-    assert!(!s.engine.state().settlings.is_empty(), "and swung the new engine's concepts");
+    assert!(s.engine.state().free.contains(&a), "the message was applied to the new engine");
     assert!(s.pending_messages.is_empty());
 }
 
