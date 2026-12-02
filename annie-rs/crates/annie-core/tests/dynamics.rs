@@ -122,3 +122,26 @@ fn elasticity_drags_linked_concepts() {
     d.converge(&[0, 1], 1.0, &w, 0.5);
     assert_abs_diff_eq!(d.velocity.row(2)[0], 0.5 * 0.5 * 5.0, epsilon = 1e-12);
 }
+
+#[test]
+fn a_message_moves_each_concept_the_share_f_over_m_plus_f_in_one_step() {
+    // Saltiel & Woelfel's inertia: x' = (m·x + F·P)/(m + F), axis by axis
+    // with the signature: toward P on the real axis, away on the imaginary one.
+    let rest = Points { coords: Coords::from_rows(&[vec![0.0, 0.0], vec![6.0, 4.0]], 2), real_dims: 1 };
+    let mass = vec![1.0, 3.0];
+    let mut d = Dynamics::new(rest.clone(), mass.clone());
+    d.converge_on(&[0, 1], 2.0, &Mat32::zeros(2), 0.0);
+    d.move_to_destination();
+    let p = [(0.0 + 3.0 * 6.0) / 4.0, (0.0 + 3.0 * 4.0) / 4.0];
+    for i in 0..2 {
+        let share = 2.0 / (mass[i] + 2.0);
+        assert_abs_diff_eq!(d.current.row(i)[0], rest.row(i)[0] + share * (p[0] - rest.row(i)[0]), epsilon = 1e-12);
+        assert_abs_diff_eq!(d.current.row(i)[1], rest.row(i)[1] - share * (p[1] - rest.row(i)[1]), epsilon = 1e-12);
+    }
+    // No overshoot on the real axis, whatever the force, and nothing left staged.
+    let mut big = Dynamics::new(rest.clone(), mass);
+    big.converge_on(&[0, 1], 1e6, &Mat32::zeros(2), 0.0);
+    big.move_to_destination();
+    assert!(big.current.row(0)[0] <= p[0] && big.current.row(1)[0] >= p[0]);
+    assert!(big.velocity.data.iter().all(|&v| v == 0.0));
+}

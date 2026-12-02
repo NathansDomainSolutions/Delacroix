@@ -211,13 +211,13 @@ pub fn apply(msg: &Message, vocab: &Vocab, dynamics: &mut Dynamics, w: &Mat32, c
         if !labels.is_empty() {
             let target = dynamics.centre(&labels);
             let force = if msg.kind == Kind::Negation { -msg.force } else { msg.force };
-            dynamics.pull(&[me], &target, force, &labels, w, config.elasticity);
+            dynamics.shift(&[me], &target, force, &labels, w, config.elasticity);
         }
         return all;
     }
     match msg.direction() {
-        Direction::Converge => dynamics.converge(&all, msg.force, w, config.elasticity),
-        Direction::Diverge => dynamics.converge(&all, -msg.force, w, config.elasticity),
+        Direction::Converge => dynamics.converge_on(&all, msg.force, w, config.elasticity),
+        Direction::Diverge => dynamics.converge_on(&all, -msg.force, w, config.elasticity),
         Direction::Toward if !objects.is_empty() => {
             let mut mid = vec![0.0; dynamics.dims()];
             for &o in &objects {
@@ -225,7 +225,7 @@ pub fn apply(msg: &Message, vocab: &Vocab, dynamics: &mut Dynamics, w: &Mat32, c
                     *m += x / objects.len() as f64;
                 }
             }
-            dynamics.pull(&subjects, &mid, msg.force, &objects, w, config.elasticity);
+            dynamics.shift(&subjects, &mid, msg.force, &objects, w, config.elasticity);
         }
         Direction::Toward => {}
         Direction::Mass => {

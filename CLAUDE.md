@@ -187,3 +187,20 @@ system's own cycles, not seconds or words.
   returns one generated response and exposes scientific readouts under Settings → Advanced.
 - Preserve the magnitude of each negative eigenpair exactly as measured. Keep signed near-null
   components in model coordinates. Any camera fit or zoom is solely for display.
+
+## 11. Delacroix (decided by Oscar, December 2026)
+
+These supersede the parts of §5, §7 and §10 that make Fink's oscillators part
+of production. Keep them; do not reopen them without asking Oscar.
+
+- **No spring or oscillator simulation in production.** Messages move concepts
+  straight to their final destination by Woelfel's Galileo math: Saltiel &
+  Woelfel's inertia rule, `x' = (m·x + F·P)/(m + F)`, applied axis by axis with
+  the signature (toward `P` on real axes, away on imaginary axes, §6). One
+  step, no time step, no damping constant, no settling loop
+  (`Dynamics::shift` / `converge_on` / `move_to_destination`).
+- The Fink layer (`fink.rs`, both formulations) stays in the code as a
+  research comparison only. It is off by default and is not offered in the
+  app's settings.
+- Rules §1–§4, §6 and §8 are unchanged: every eigenvalue kept, no
+  normalisation, no Procrustes, Hebbian only, directed `W` kept.

@@ -130,10 +130,53 @@ impl Dynamics {
         self.kick(&impulses, fixed, w, elasticity);
     }
 
-    /// Apply the signed message displacement in one step and consume the impulse.
-    pub(crate) fn move_to_destination(&mut self, scale: f64) {
+    /// Woelfel's destination in one step, no springs and no time step: the
+    /// inertia rule of Saltiel & Woelfel (1975). A concept of mass `m` (the
+    /// information already behind it) that receives a message of force `F`
+    /// ends at the information-weighted average of where it was and where
+    /// the message puts it, `x' = (m·x + F·P)/(m + F)`, so it moves the share
+    /// `F/(m + F)` of the way: heavy concepts barely move, light ones move
+    /// most of the way, and none overshoots.
+    ///
+    /// The share is applied axis by axis with the signature `g`, as every
+    /// force here is (CLAUDE.md §6): toward `P` on real axes, away from it on
+    /// imaginary axes, so the signed squared distance to `P` shrinks. A
+    /// negative force (a denial) pushes the other way. The displacements are
+    /// staged as impulses (so elastic dragging of linked concepts works as in
+    /// [`Dynamics::kick`]); [`Dynamics::move_to_destination`] applies them.
+    pub fn shift(&mut self, movers: &[u32], target: &[f64], force: f64, fixed: &[u32], w: &Mat32, elasticity: f64) {
+        let g: Vec<f64> = (0..self.dims()).map(|k| self.current.sign(k)).collect();
+        let impulses: Vec<(u32, Vec<f64>)> = movers
+            .iter()
+            .map(|&i| {
+                let m = self.mass[i as usize].max(0.0);
+                let share = if m + force.abs() > 0.0 { force / (m + force.abs()) } else { 0.0 };
+                let dx = target
+                    .iter()
+                    .zip(self.current.row(i as usize))
+                    .zip(&g)
+                    .map(|((p, x), gk)| gk * share * (p - x))
+                    .collect();
+                (i, dx)
+            })
+            .collect();
+        self.kick(&impulses, fixed, w, elasticity);
+    }
+
+    /// [`Dynamics::shift`] toward the concepts' own mass-weighted centre
+    /// (eq. 8.4). A negative force pushes them apart.
+    pub fn converge_on(&mut self, concepts: &[u32], force: f64, w: &Mat32, elasticity: f64) {
+        if concepts.is_empty() {
+            return;
+        }
+        let p = self.centre(concepts);
+        self.shift(concepts, &p, force, &[], w, elasticity);
+    }
+
+    /// Move every concept by its staged displacement and clear it.
+    pub fn move_to_destination(&mut self) {
         for (x, v) in self.current.coords.data.iter_mut().zip(&mut self.velocity.data) {
-            *x += scale * *v;
+            *x += *v;
             *v = 0.0;
         }
     }

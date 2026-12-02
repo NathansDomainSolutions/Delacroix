@@ -513,7 +513,7 @@ impl Engine {
             state.free.extend(m.concepts());
             state.messages.push(LoggedMessage { message: m.clone(), source });
         }
-        state.dynamics.move_to_destination(cfg.time_step);
+        state.dynamics.move_to_destination();
         self.with_state(state)
     }
 }

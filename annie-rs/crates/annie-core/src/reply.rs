@@ -319,8 +319,8 @@ impl Engine {
         let mut concepts = vec![xi];
         concepts.extend(&best.concepts);
         state.dynamics.velocity.data.fill(0.0);
-        state.dynamics.converge(&concepts, cfg.message_force, &self.model().w, cfg.elasticity);
-        state.dynamics.move_to_destination(cfg.time_step);
+        state.dynamics.converge_on(&concepts, cfg.message_force, &self.model().w, cfg.elasticity);
+        state.dynamics.move_to_destination();
         state.free.extend(concepts.iter().map(|&c| self.vocab().word(c).to_string()));
         let moved = self.with_state(state);
         let before = self.dynamics().current.row(xi as usize);
