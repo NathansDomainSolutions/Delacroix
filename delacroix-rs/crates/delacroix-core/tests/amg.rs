@@ -68,7 +68,7 @@ fn case3_unknown_or_degenerate_targets_give_no_concepts() {
 
 #[test]
 fn test_command_applies_the_message() {
-    let cfg = Config { elasticity: 0.0, stiffness: 0.0, ..Config::default() };
+    let cfg = Config { elasticity: 0.0, ..Config::default() };
     let words = ["origin", "target", "upper", "lower"];
     let e = layout(&words, &[(0.0, 0.0), (10.0, 0.0), (2.0, 2.0), (2.0, -2.0)], cfg);
     let (reply, moved) = e.respond("test origin toward target");
