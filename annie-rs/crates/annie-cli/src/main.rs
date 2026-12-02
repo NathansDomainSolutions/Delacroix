@@ -65,7 +65,11 @@ fn run(args: &[String]) -> Result<()> {
         Some("measure") => measure(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("config") => {
-            println!("{}", serde_json::to_string_pretty(&Config::default())?);
+            let mut defaults = serde_json::to_value(Config::default())?;
+            if let Some(fields) = defaults.as_object_mut() {
+                fields.remove("fink");
+            }
+            println!("{}", serde_json::to_string_pretty(&defaults)?);
             Ok(())
         }
         Some(cmd) if !matches!(cmd, "help" | "--help" | "-h") => bail!("unknown command {cmd}"),

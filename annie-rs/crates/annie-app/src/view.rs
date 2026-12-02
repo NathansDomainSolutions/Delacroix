@@ -5,7 +5,6 @@
 //! zoom, right-drag to pan, double-click to reset. Click a concept to switch
 //! it on (Oresme): activation spreads at once and what lights up glows red.
 //! While Delacroix thinks, the spreading activation is replayed cycle by cycle,
-//! and concepts swinging in Fink's layer glow faintly.
 
 use crate::app::AppState;
 use crate::theme;
@@ -241,7 +240,9 @@ pub fn show(ui: &mut egui::Ui, st: &mut AppState) {
 
     // What is lit: the replay of a thought, else Oresme's spread.
     let live = st.thinking.activation(st.clock).map(|(a, _)| a).filter(|a| a.len() == n);
-    let levels: Vec<f32> = (0..n).map(|i| live.as_ref().map_or_else(|| st.oresme.level(i), |a| a[i])).collect();
+    let levels: Vec<f32> = (0..n)
+        .map(|i| live.as_ref().map_or(0.0, |a| a[i]).max(st.oresme.level(i)))
+        .collect();
     let lit = |i: usize| levels[i];
     let picked: Vec<u32> = st
         .last

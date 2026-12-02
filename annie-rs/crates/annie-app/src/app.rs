@@ -347,6 +347,7 @@ impl AppState {
                 msg.concepts().join(", ")
             ));
         }
+        self.thinking.spread = None;
         if let Some(spread) = &reply.spread {
             self.thinking.think(spread.clone(), self.clock);
         }

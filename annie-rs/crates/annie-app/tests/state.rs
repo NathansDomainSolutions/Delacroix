@@ -50,13 +50,16 @@ fn a_reply_comes_first_and_the_mind_digests_it_after() {
     s.wait_for_reply();
     assert!(s.last.as_ref().is_some_and(|r| !r.selected.is_empty()));
     assert!(s.thinking.activation(100.1).is_some(), "watch it think");
-    assert!(s.engine.state().osc.iter().any(|z| z[0] != 0.0 || z[1] != 0.0), "the named concepts swing");
+    assert!(s.thinking.activation(1100.0).is_some(), "the final activation stays visible");
+    assert!(s.engine.state().osc.is_empty(), "a normal reply skips oscillators");
+    let before = s.engine.dynamics().current.clone();
     s.notes = true;
     s.send_text("knowledge is very light");
     s.wait_for_reply();
     assert!(s.history.iter().any(|l| l.who == Who::Note && l.text.starts_with("Message")));
-    assert!(!s.engine.state().settlings.is_empty(), "the message settled in Fink's layer");
-    assert!(s.history.iter().any(|l| l.who == Who::Note && l.text.starts_with("Settled by")));
+    assert_ne!(s.engine.dynamics().current, before, "the message moves concepts to their destination");
+    assert!(s.engine.state().settlings.is_empty());
+    assert!(s.engine.dynamics().velocity.data.iter().all(|v| *v == 0.0));
 }
 
 #[test]
