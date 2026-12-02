@@ -1,6 +1,6 @@
-# Annie: project and mathematical conventions
+# Delacroix: project and mathematical conventions
 
-This repository is Oscar Gradisar's Annie: a Hebbian text network
+This repository is Oscar Gradisar's Delacroix (formerly Annie): a Hebbian text network
 (CATPAC lineage) whose concepts live in a Galileo space (Joseph Woelfel's
 metric multidimensional scaling), extended with Edward Fink's spring and
 oscillation dynamics. Oscar is Joseph Woelfel's grandson. Woelfel's own source
@@ -181,7 +181,7 @@ system's own cycles, not seconds or words.
   `W` (purely imaginary eigenvalues).
 - **No organisers.** Groups are read out (phase-locked sets, settled
   concepts, the oscillation-death split), never imposed.
-- Annie uses formulation B, a Stuart–Landau oscillator per concept with frequency √(K/m).
+- Annie used formulation B (superseded for production by §11), a Stuart–Landau oscillator per concept with frequency √(K/m).
   The spring-only formulation and alternative map rules are research comparisons.
 - Importing a corpus automatically trains the map and the count-based grammar. The application
   returns one generated response and exposes scientific readouts under Settings → Advanced.

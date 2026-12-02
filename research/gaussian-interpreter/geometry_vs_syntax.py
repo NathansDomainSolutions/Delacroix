@@ -22,7 +22,7 @@ from sklearn.gaussian_process.kernels import RBF, WhiteKernel, ConstantKernel as
 
 warnings.filterwarnings("ignore")
 rng = np.random.default_rng(7)
-EXCLUDE_RS = "annie-rs/crates/annie-core/src/exclude.rs"
+EXCLUDE_RS = "delacroix-rs/crates/delacroix-core/src/exclude.rs"
 if len(sys.argv) < 2:
     sys.exit("usage: python3 geometry_vs_syntax.py BOOK.txt [EXCLUDE_RS] [NEURONS=120] [AXES=10]")
 book = sys.argv[1]

@@ -18,7 +18,7 @@ rng = np.random.default_rng(7)
 if len(sys.argv) < 2:
     sys.exit("usage: python3 next_word.py BOOK.txt [EXCLUDE_RS] [NEURONS=120]")
 book = sys.argv[1]
-exclude_rs = sys.argv[2] if len(sys.argv) > 2 else "annie-rs/crates/annie-core/src/exclude.rs"
+exclude_rs = sys.argv[2] if len(sys.argv) > 2 else "delacroix-rs/crates/delacroix-core/src/exclude.rs"
 N = int(sys.argv[3]) if len(sys.argv) > 3 else 120
 body = re.search(r'pub const EXCLUDE: &str = "(.*?)";', open(exclude_rs).read(), re.S).group(1)
 EXCL = set(body.replace("\\\n", " ").replace("\\", " ").split())

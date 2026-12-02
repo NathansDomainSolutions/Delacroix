@@ -11,4 +11,4 @@ Download **delacroix.exe** from the [latest release](https://github.com/NathansD
 - Drag the map to rotate, scroll to zoom, right-drag to pan, and double-click to reset.
 - Save a **.delacroix** state to keep your model. The app can also open compatible **.annie** and **.galileo** states.
 
-[Model details and source build](annie-rs/README.md)
+[Model details and source build](delacroix-rs/README.md)

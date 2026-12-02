@@ -19,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
-        working-directory: annie-rs
+        working-directory: delacroix-rs
     env:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
@@ -35,7 +35,7 @@ jobs:
             rustup update stable
           }
       - run: cargo test --locked --release --workspace
-      - run: cargo build --locked --release -p annie-app -p annie-cli
+      - run: cargo build --locked --release -p delacroix-app -p delacroix-cli
       - name: Smoke test and checksum
         shell: pwsh
         run: |
@@ -52,7 +52,7 @@ jobs:
         with:
           name: delacroix-windows-${{ matrix.arch }}
           path: |
-            annie-rs/target/release/delacroix.exe
-            annie-rs/target/release/delacroix-cli.exe
-            annie-rs/target/release/SHA256SUMS.txt
+            delacroix-rs/target/release/delacroix.exe
+            delacroix-rs/target/release/delacroix-cli.exe
+            delacroix-rs/target/release/SHA256SUMS.txt
           if-no-files-found: error
