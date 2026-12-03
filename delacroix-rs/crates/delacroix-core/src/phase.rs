@@ -21,7 +21,9 @@
 //! ```
 //!
 //! Links learned at exactly that gap add up in phase (resonance); the rest
-//! cancel. With `colors = reach` the colors tell every gap apart (the sum
+//! cancel. Votes that agree also bind: every pair of words backing the same
+//! word adds the product of their votes (`Σ_{k<l} v_k·v_l`), so a phrase
+//! outweighs one loud word; nothing is divided. With `colors = reach` the colors tell every gap apart (the sum
 //! over colors is `reach` for the right gap, at most 1 for a wrong one);
 //! fewer colors blur neighbouring gaps.
 //!
@@ -130,10 +132,11 @@ impl Phase {
         4 * (self.start.len() + self.target.len() + self.z.len())
     }
 
-    /// The vote for every token (`out`, one entry per token) to fill the
+    /// The score of every token (`out`, one entry per token) to fill the
     /// next slot after `history`; the current sentence starts after the last
-    /// `end` in it. A word `g` slots back votes with weight `fade^(g − 1)`
-    /// (a fixed constant per gap: nearer words count more).
+    /// `end` in it. A word `g` slots back votes `v` with weight
+    /// `fade^(g − 1)` (a fixed constant per gap: nearer words count more),
+    /// and votes that agree bind: the score is `Σ v_k + Σ_{k<l} v_k·v_l`.
     pub fn scores(&self, history: &[Token], end: Token, fade: f64, out: &mut [f64]) {
         out.iter_mut().for_each(|x| *x = 0.0);
         if self.is_empty() {
@@ -145,6 +148,7 @@ impl Phase {
         sentence.extend_from_slice(&history[from..]);
         let next = sentence.len();
         let c = self.colors as usize;
+        let (mut sum, mut sq) = (vec![0.0f64; out.len()], vec![0.0f64; out.len()]);
         for at in next.saturating_sub(self.reach as usize)..next {
             let a = sentence[at] as usize;
             if a + 1 >= self.start.len() {
@@ -157,10 +161,20 @@ impl Phase {
                 let z = &self.z[k * 2 * c..(k + 1) * 2 * c];
                 // Re(z · e^(−iθ)) = re·cos θ + im·sin θ.
                 let vote: f64 = back.iter().enumerate().map(|(m, &(cos, sin))| z[2 * m] as f64 * cos + z[2 * m + 1] as f64 * sin).sum();
-                if let Some(o) = out.get_mut(self.target[k] as usize) {
-                    *o += weight * vote;
+                let t = self.target[k] as usize;
+                if t < out.len() {
+                    let v = weight * vote;
+                    sum[t] += v;
+                    sq[t] += v * v;
                 }
             }
+        }
+        // Each vote, plus every pair of votes that agree: Σ v_k + Σ_{k<l} v_k v_l,
+        // where Σ_{k<l} v_k v_l = ((Σ v)² − Σ v²) / 2. A word voting alone
+        // adds nothing to the second term; two words backing the same word at
+        // the right gaps multiply. Nothing is divided by anything.
+        for t in 0..out.len() {
+            out[t] = sum[t] + (sum[t] * sum[t] - sq[t]) / 2.0;
         }
     }
 }

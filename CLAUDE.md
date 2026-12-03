@@ -240,7 +240,16 @@ reopen them without asking Oscar.
   color `m`, so it stores relative gaps. Filling slot `k + 1`, each word said
   turns its links back by the gap it would now have and votes (nearer words
   weigh `order_decay^(gap−1)`); right gaps add in phase, wrong ones cancel.
-  Its own type, never mixed with the geometric imaginary axes (§5). Measured
-  (reach 8, 8 colors): next token top-1 0.141 vs the counted 5-gram's 0.198;
-  next content word top-5 0.215 vs `F`'s 0.120.
+  Votes that agree bind: the score is `Σ v_k + Σ_{k<l} v_k·v_l` (each vote
+  plus every agreeing pair; nothing divided; START counts as a word, so a
+  one-word prompt still has a pair). Its own type, never mixed with the
+  geometric imaginary axes (§5). Measured (reach 8, 8 colors): next token
+  top-1 0.146 (additive votes alone 0.141) vs the counted 5-gram's 0.198;
+  next content word top-5 0.237 vs `F`'s 0.120.
+- **Not adopted** (measured, December 2026): the coherence ratio
+  `|Σz| / Σ|z|` (divides by the data; §2). Holographic phrase binding (HRR,
+  hashed phases per word and slot, phrase keys of order 2–5, Hebbian rows):
+  best next token 0.147 at 4096 phases per word (≈32 KB per word), content
+  top-5 0.247; weighting longer phrases up made it worse (order 5: 0.074).
+  It is lossy phrase counting, so it cannot beat the counter it imitates.
 
