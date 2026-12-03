@@ -243,7 +243,9 @@ impl Engine {
             let target = points.dist2(xi as usize, yi as usize);
             let text = if target <= 0.0 && points.imag_dims() > 0 {
                 format!(
-                    "No message moves {xw} toward {yw} in this space: {yw} lies an imaginary (or null) distance                      from {xw} (d² = {target:.3}), so the signed angle to it is undefined. The imaginary axes are                      kept, so there is no real-axes-only answer."
+                    "No message moves {xw} toward {yw} in this space: {yw} lies an imaginary (or null) distance from {xw} \
+                     (d² = {target:.3}), so the signed angle to it is undefined. The imaginary axes are kept, so there \
+                     is no real-axes-only answer."
                 )
             } else {
                 format!("No combination of concepts moves {xw} toward {yw} in this space.")

@@ -177,7 +177,7 @@ fn advanced(ui: &mut egui::Ui, st: &mut AppState) {
             ui.label(RichText::new("Oresme").strong());
             ui.horizontal(|ui| {
                 ui.label("Threshold");
-                if ui.add(egui::DragValue::new(&mut st.oresme.threshold).range(0.0..=1.0).speed(0.01)).changed() {
+                if ui.add(egui::DragValue::new(&mut st.oresme.threshold).range(0.0..=1.0).speed(0.001)).changed() {
                     let engine = std::sync::Arc::clone(&st.engine);
                     st.oresme.cycle(&engine);
                 }

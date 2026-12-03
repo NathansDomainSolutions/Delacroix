@@ -111,6 +111,8 @@ pub struct Model {
     /// Word order with the small words kept: grammar neurons and counted
     /// transitions, learned from the training text and the chat.
     pub grammar: crate::grammar::Grammar,
+    /// Word order as Hebbian phase over the same tokens ([`crate::phase`]).
+    pub phase: crate::phase::Phase,
 }
 
 /// The part of the engine that messages change.
@@ -189,6 +191,16 @@ impl Engine {
         let style_text = sentences.iter().map(|s| s.text.as_str());
         let skeletons = style::learn(style_text, &tok, config.max_slots);
         let grammar = crate::grammar::Grammar::learn(documents.iter().map(|d| d.text.as_str()), &tok, &vocab);
+        let chains: Vec<Vec<crate::grammar::Token>> =
+            documents.par_iter().map(|d| grammar.chain(&d.text, &tok, &vocab)).collect();
+        let phase = crate::phase::Phase::learn(
+            &chains,
+            grammar.tokens(),
+            grammar.end(),
+            grammar.other(),
+            config.phase_reach as u32,
+            config.phase_colors as u32,
+        );
         let text_messages: Vec<Message> =
             sentences.iter().filter_map(|s| messages::parse(&s.text, &tok, &vocab, &config)).collect();
         let model = Model {
@@ -204,6 +216,7 @@ impl Engine {
             sentences,
             skeletons,
             grammar,
+            phase,
         };
         progress(0.95, "Settling the concepts");
         let state = crate::retrain::carry_over(&model, previous.filter(|p| !p.is_empty()), text_messages, &len2);

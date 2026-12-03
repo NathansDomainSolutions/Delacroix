@@ -49,6 +49,7 @@ pub mod index;
 pub mod known;
 pub mod mat;
 pub mod messages;
+pub mod phase;
 pub mod reply;
 pub mod retrain;
 pub mod space;

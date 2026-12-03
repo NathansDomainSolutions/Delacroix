@@ -26,7 +26,7 @@ pub struct OresmeState {
 
 impl Default for OresmeState {
     fn default() -> Self {
-        OresmeState { selected: BTreeSet::new(), threshold: 0.05, output: Vec::new(), last: None }
+        OresmeState { selected: BTreeSet::new(), threshold: 0.005, output: Vec::new(), last: None }
     }
 }
 

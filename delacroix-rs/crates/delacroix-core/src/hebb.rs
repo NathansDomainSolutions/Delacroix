@@ -1,14 +1,18 @@
 //! Fire together, wire together.
 //!
-//! CATPAC's reading window slides through each document one word at a time.
-//! At each step every neuron keeps `1 − decay` of its activation (an
-//! activation below [`EPSILON`] becomes exactly zero), then the words inside
-//! the window fire (activation 1). Each pair of *different* neurons that is
-//! active strengthens its symmetric link by Hebb's rule:
+//! Every pair of *different* words read within `link_radius` (R) words of
+//! each other strengthens its symmetric link by a sharp local kernel, the
+//! tent:
 //!
 //! ```text
-//! W_ij ← W_ij + learning_rate · a_i · a_j        (i ≠ j)
+//! W_ij += learning_rate · max(0, 1 − |t_i − t_j| / R)
 //! ```
+//!
+//! Neighbours get the strongest update, words two apart less, and past `R`
+//! nothing at all: no tail bleeds across clauses (unlike an exponential
+//! fade) and no word at the edge counts as much as a neighbour (unlike
+//! CATPAC's flat box). Positions of words cut by the vocabulary cap still
+//! count as distance.
 //!
 //! There are no self-links: a neuron is never wired to itself, so the
 //! diagonal of `W` is zero. The map computes each concept's diagonal from
@@ -31,45 +35,27 @@ pub fn windows(len: usize, window: usize) -> Vec<Range<usize>> {
     (0..=len - window).map(|s| s..s + window).collect()
 }
 
-/// Activations below this are exactly zero.
-pub const EPSILON: f64 = 1e-12;
-
 /// Learn the symmetric links `W` (zero diagonal) from training streams, in
 /// full precision, row-major. Streams hold neuron ids; `-1` marks a word cut
 /// by the vocabulary cap.
 pub fn train_links(streams: &[Vec<i32>], n: usize, config: &Config) -> Vec<f64> {
-    let (keep, rate) = (1.0 - config.decay, config.learning_rate);
+    let r = config.link_radius.max(1);
+    let kernel: Vec<f64> = (0..r).map(|g| config.learning_rate * (1.0 - g as f64 / r as f64)).collect();
     // Upper triangle only; mirrored at the end.
     let mut w = vec![0.0f64; n * n];
-    let mut a = vec![0.0f64; n];
-    let mut active: Vec<u32> = Vec::new();
     for stream in streams {
-        for &i in &active {
-            a[i as usize] = 0.0;
-        }
-        active.clear();
-        for range in windows(stream.len(), config.window_size) {
-            active.retain(|&i| {
-                let x = &mut a[i as usize];
-                *x *= keep;
-                if *x < EPSILON {
-                    *x = 0.0;
-                }
-                *x > 0.0
-            });
-            for &id in &stream[range] {
-                if id >= 0 {
-                    if a[id as usize] == 0.0 {
-                        active.push(id as u32);
-                    }
-                    a[id as usize] = 1.0;
-                }
+        for (t, &i) in stream.iter().enumerate() {
+            if i < 0 {
+                continue;
             }
-            for (x, &i) in active.iter().enumerate() {
-                let ai = a[i as usize];
-                for &j in &active[x + 1..] {
-                    let (lo, hi) = (i.min(j) as usize, i.max(j) as usize);
-                    w[lo * n + hi] += rate * ai * a[j as usize];
+            for (g, &k) in kernel.iter().enumerate().skip(1) {
+                match stream.get(t + g) {
+                    Some(&j) if j >= 0 && j != i => {
+                        let (lo, hi) = (i.min(j) as usize, i.max(j) as usize);
+                        w[lo * n + hi] += k;
+                    }
+                    Some(_) => {}
+                    None => break,
                 }
             }
         }
@@ -118,28 +104,17 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
-    /// The rule exactly as written, over every pair, every step.
+    /// The rule exactly as written, over every pair of positions.
     fn naive(streams: &[Vec<i32>], n: usize, c: &Config) -> Vec<f64> {
         let mut w = vec![0.0f64; n * n];
-        for stream in streams {
-            let mut a = vec![0.0f64; n];
-            for range in windows(stream.len(), c.window_size) {
-                for x in a.iter_mut() {
-                    *x *= 1.0 - c.decay;
-                    if *x < EPSILON {
-                        *x = 0.0;
-                    }
-                }
-                for &id in &stream[range] {
-                    if id >= 0 {
-                        a[id as usize] = 1.0;
-                    }
-                }
-                for i in 0..n {
-                    for j in 0..n {
-                        if i != j {
-                            w[i * n + j] += c.learning_rate * a[i] * a[j];
-                        }
+        let r = c.link_radius as f64;
+        for s in streams {
+            for a in 0..s.len() {
+                for b in 0..s.len() {
+                    let k = (1.0 - (a as f64 - b as f64).abs() / r).max(0.0);
+                    if s[a] >= 0 && s[b] >= 0 && s[a] != s[b] && a < b {
+                        w[s[a] as usize * n + s[b] as usize] += c.learning_rate * k;
+                        w[s[b] as usize * n + s[a] as usize] += c.learning_rate * k;
                     }
                 }
             }
@@ -150,8 +125,8 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(64))]
         #[test]
-        fn fast_equals_naive(s in prop::collection::vec(prop::collection::vec(-1i32..9, 0..60), 1..4), window in 1usize..9) {
-            let c = Config { window_size: window, ..Config::default() };
+        fn fast_equals_naive(s in prop::collection::vec(prop::collection::vec(-1i32..9, 0..60), 1..4), radius in 1usize..9) {
+            let c = Config { link_radius: radius, ..Config::default() };
             let fast = train_links(&s, 9, &c);
             let slow = naive(&s, 9, &c);
             for k in 0..81 {
@@ -161,12 +136,13 @@ mod tests {
     }
 
     #[test]
-    fn no_self_links_and_links_weaken_with_distance() {
-        // Word 0 is followed by 1 at gap 1 and by 2 at gap 8 (outside the window).
-        let w = train_associations(&[vec![0, 1, -1, -1, -1, -1, -1, -1, 2]], 3, &Config::default());
-        assert!(w.zero_diagonal());
-        assert!(w.is_symmetric());
-        assert!(w.get(0, 1) > w.get(0, 2) && w.get(0, 2) > 0.0, "{} {}", w.get(0, 1), w.get(0, 2));
+    fn the_tent_kernel_has_finite_support() {
+        // Radius 4: gap 1 gets 3/4, gap 3 gets 1/4, gap 4 and beyond nothing.
+        let c = Config { link_radius: 4, learning_rate: 1.0, ..Config::default() };
+        let w = train_associations(&[vec![0, 1, -1, 2, 3, -1, -1, 4]], 5, &c);
+        assert!(w.zero_diagonal() && w.is_symmetric());
+        assert_eq!((w.get(0, 1), w.get(0, 2), w.get(0, 3), w.get(0, 4)), (0.75, 0.25, 0.0, 0.0));
+        assert_eq!(w.get(2, 3), 0.75);
     }
 
     #[test]

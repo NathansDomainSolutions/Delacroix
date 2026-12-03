@@ -24,10 +24,12 @@ fn retraining_gives_identical_weights() {
 #[test]
 fn weights_are_symmetric_without_self_links_and_no_clip() {
     let (streams, n) = corpus();
-    let c = Config { learning_rate: 0.9, ..Config::default() };
+    let c = Config { learning_rate: 1.0, ..Config::default() };
     let w = train_associations(&streams, n, &c);
     assert!(w.is_symmetric());
     assert!(w.zero_diagonal(), "no concept is wired to itself");
-    assert!(w.data().iter().any(|&x| x > 1.0), "links are not clipped at 1 (Pony does not clip)");
+    // A pair read together many times adds up past 1: nothing clips (Pony does not clip).
+    let w = train_associations(&[[0, 1].repeat(20)], 2, &c);
+    assert!(w.get(0, 1) > 1.0, "{}", w.get(0, 1));
     assert!(w.data().iter().all(|&x| x >= 0.0));
 }

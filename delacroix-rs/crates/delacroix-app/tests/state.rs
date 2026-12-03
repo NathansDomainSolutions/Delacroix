@@ -32,11 +32,20 @@ fn first_launch_answers_in_its_own_words_and_runs_commands() {
     s.wait_for_reply();
     let reply = said(&s).to_lowercase();
     assert!(reply.contains("star") || reply.contains("light"), "{reply}");
-    for q in ["move learning toward knowledge", "test learning toward knowledge"] {
-        s.send_text(q);
+    // A pair a real distance apart has a direction to move in; in the curved
+    // map some pairs are an imaginary distance apart and have none.
+    let pts = s.engine.signed_points().clone();
+    let id = |w: &str| s.engine.vocab().id(w).unwrap() as usize;
+    let x = "learning";
+    let y = ["knowledge", "garden", "light", "stars", "water"]
+        .into_iter()
+        .find(|y| pts.dist2(id(x), id(y)) > 0.0 && !s.engine.strategies(id(x) as u32, id(y) as u32).is_empty())
+        .expect("a pair a real distance apart");
+    for q in [format!("move {x} toward {y}"), format!("test {x} toward {y}")] {
+        s.send_text(&q);
         s.wait_for_reply();
     }
-    assert!(s.history.iter().any(|l| l.text.contains("pair learning with:")));
+    assert!(s.history.iter().any(|l| l.text.contains(&format!("pair {x} with:"))));
     assert!(s.history.iter().any(|l| l.text.contains("Predicted-vs-observed angle")));
 }
 
@@ -302,3 +311,4 @@ fn importing_your_writing_on_first_launch_keeps_the_sample() {
     assert!(!said(&s).starts_with("I cannot"), "{}", said(&s));
     std::fs::remove_dir_all(dir).unwrap();
 }
+

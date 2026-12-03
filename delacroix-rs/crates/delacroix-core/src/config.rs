@@ -33,9 +33,12 @@ pub enum Linkage {
 pub struct Config {
     /// Vocabulary cap (number of word neurons).
     pub max_neurons: usize,
-    /// Words in the reading window.
+    /// Words in the window the forward (word-order) links are learned in.
     pub window_size: usize,
-    /// Activation lost per step (training) and per cycle (spreading).
+    /// Radius of the tent kernel that wires the association links: words
+    /// `g < link_radius` apart wire with weight `1 − g / link_radius`.
+    pub link_radius: usize,
+    /// Activation lost per spreading cycle.
     pub decay: f64,
     /// Hebbian increment.
     pub learning_rate: f64,
@@ -61,6 +64,11 @@ pub struct Config {
     pub text_force: f64,
     /// Forward-link decay per gap between two words.
     pub order_decay: f64,
+    /// Phase channel: the farthest gap, in words, a phase link spans.
+    pub phase_reach: usize,
+    /// Phase channel: phase frequencies ("colors") per link; as many as
+    /// `phase_reach` tells every gap apart.
+    pub phase_colors: usize,
     /// Maximum slots in a learned sentence skeleton.
     pub max_slots: usize,
     /// Impulse of an existential message.
@@ -108,17 +116,20 @@ impl Default for Config {
         Config {
             max_neurons: 120,
             window_size: 7,
+            link_radius: 3,
             decay: 0.2,
             learning_rate: 0.005,
             cycles: 4,
             top_k: 8,
             inhibition: 0.85,
-            activation_threshold: 0.05,
+            activation_threshold: 0.005,
             criterion_distance: 100.0,
             criterion_pair: None,
             eigen_tolerance: 1e-9,
             text_force: 0.5,
             order_decay: 0.5,
+            phase_reach: 8,
+            phase_colors: 8,
             max_slots: 6,
             message_force: 1.0,
             hortatory_factor: 0.5,
@@ -163,9 +174,12 @@ impl Config {
         let counts = [
             ("max_neurons", self.max_neurons),
             ("window_size", self.window_size),
+            ("link_radius", self.link_radius),
             ("cycles", self.cycles),
             ("top_k", self.top_k),
             ("max_slots", self.max_slots),
+            ("phase_reach", self.phase_reach),
+            ("phase_colors", self.phase_colors),
             ("amg_max_concepts", self.amg_max_concepts),
             ("amg_candidates", self.amg_candidates),
             ("speak_beam", self.speak_beam),

@@ -14,6 +14,9 @@
 //!
 //! Scorers (every token gets a score; higher is more expected):
 //! * `ngram`: the counted word order, `P(w | last four tokens)` ([`Grammar`]).
+//! * `hebbian_phase`: Oscar's slot numbering as Hebbian phase: every word
+//!   said so far in the sentence votes for the next slot through its
+//!   phase-coded links ([`crate::phase`]). Every token, small words included.
 //! * `hebbian_forward`: the forward links `F` learned by co-firing in word
 //!   order, `Σ_q F[c_q, w] · order_decay^(gap − 1)` over the content words
 //!   just said, the weights reading gave them. Content words only.
@@ -39,9 +42,9 @@ use crate::text::Tokenizer;
 use rayon::prelude::*;
 use serde::Serialize;
 
-/// The scorers, in report order. The first two score every token.
-pub const SCORERS: [&str; 4] = ["ngram", "combined", "hebbian_forward", "hebbian_spread"];
-const EVERY_TOKEN: usize = 2;
+/// The scorers, in report order. The first three score every token.
+pub const SCORERS: [&str; 5] = ["ngram", "combined", "hebbian_phase", "hebbian_forward", "hebbian_spread"];
+const EVERY_TOKEN: usize = 3;
 const NONE: f64 = f64::NEG_INFINITY;
 
 /// Settings of one benchmark run.
@@ -126,6 +129,8 @@ pub struct Sentence {
 pub struct Memory {
     /// Counted word order.
     pub ngram_bytes: usize,
+    /// Phase-coded word-order links.
+    pub phase_bytes: usize,
     /// Forward links `F`.
     pub forward_links_bytes: usize,
     /// Links spreading activation runs through.
@@ -179,7 +184,14 @@ pub struct Tokens {
 pub fn memory(engine: &Engine) -> Memory {
     let n2 = engine.vocab().len().pow(2) * 4;
     let ngram_bytes = engine.model().grammar.bytes();
-    Memory { ngram_bytes, forward_links_bytes: n2, spread_links_bytes: n2, total_bytes: ngram_bytes + 2 * n2 }
+    let phase_bytes = engine.model().phase.bytes();
+    Memory {
+        ngram_bytes,
+        phase_bytes,
+        forward_links_bytes: n2,
+        spread_links_bytes: n2,
+        total_bytes: ngram_bytes + phase_bytes + 2 * n2,
+    }
 }
 
 /// The training text and the held-out text as token chains.
@@ -222,7 +234,7 @@ impl Scorer<'_> {
         let wants = |k: usize| which.contains(&k);
         let p = (wants(0) || wants(1)).then(|| self.g.next_p(history));
         let sentence: Vec<u32> = history[start..].iter().copied().filter(|&t| (t as usize) < n).collect();
-        let a = (wants(1) || wants(3)).then(|| {
+        let a = (wants(1) || wants(4)).then(|| {
             if sentence.is_empty() {
                 vec![0.0f32; n]
             } else {
@@ -242,7 +254,12 @@ impl Scorer<'_> {
                         .map(|(w, pw)| pw.ln() + if w < n && candidate(w) { focus * a[w] as f64 } else { 0.0 })
                         .collect()
                 }
-                2 => self.forward(history),
+                2 => {
+                    let mut v = vec![0.0; self.g.tokens()];
+                    self.engine.model().phase.scores(history, self.g.end(), self.engine.config().order_decay, &mut v);
+                    v
+                }
+                3 => self.forward(history),
                 _ => {
                     let a = a.as_ref().expect("computed");
                     (0..n).map(|w| if candidate(w) { a[w] as f64 } else { NONE }).collect()

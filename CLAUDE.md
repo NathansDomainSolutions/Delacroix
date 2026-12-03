@@ -223,17 +223,24 @@ reopen them without asking Oscar.
   length `√S_ii`. Measured on The Green Mile (1000 neurons): 788 real and 212
   imaginary axes, warp 1.0749, round trip 3.8e-13 on every axis, split-half
   reliability 0.929.
-- **Reading**: CATPAC's box window (slide 1, decay per step). The other
-  window shapes are removed; measured on the new map they tied or did worse
-  (temporal 0.929, Gaussian 0.927, tent 0.927, jittered 0.920), and Oscar
-  prefers the crisp rule.
+- **Reading**: Oscar's sharp local kernel. Every pair of different words
+  `g < R` apart wires with `learning_rate · (1 − g/R)`, R = `link_radius` = 3;
+  nothing beyond R (no decaying tail, no flat box edge). Measured against
+  CATPAC's box on The Green Mile: 218 vs 212 imaginary axes, warp 1.105 vs
+  1.075, split-half r 0.923 vs 0.929, and spreading activation predicts the
+  next content word 0.037 vs 0.006 (top 1), 0.081 vs 0.029 (top 5). The
+  smooth fading windows and the box are removed.
 - **Removed**: the `SELF` concept, attitudes and decisions, significant
   others ("import a speaker"), labels and credibility, Fink's layer (springs
   and oscillators), the other distance rules, raw spreading, transfer-function
   choices, presets, link recency, weight decay and sentence-boundary weights.
   They are in git history.
-- Word order beyond `F` and the counted grammar is to come from a Hebbian
-  phase channel (each word's position in its sentence as a phase; links store
-  learned phase differences): a complement to the Galileo map, kept as its own
-  type, never mixed with the geometric imaginary axes (§5).
+- **Phase channel** (`phase.rs`, Oscar's idea): inside a sentence every word
+  has a slot (START at 0); a link `A → B` adds `e^(iπm·gap/reach)` for each
+  color `m`, so it stores relative gaps. Filling slot `k + 1`, each word said
+  turns its links back by the gap it would now have and votes (nearer words
+  weigh `order_decay^(gap−1)`); right gaps add in phase, wrong ones cancel.
+  Its own type, never mixed with the geometric imaginary axes (§5). Measured
+  (reach 8, 8 colors): next token top-1 0.141 vs the counted 5-gram's 0.198;
+  next content word top-5 0.215 vs `F`'s 0.120.
 

@@ -10,6 +10,7 @@ use crate::config::{Config, ConfigError};
 use crate::docs::Document;
 use crate::engine::{Engine, Model, Sentence, State};
 use crate::grammar::Grammar;
+use crate::phase::Phase;
 use crate::mat::Mat32;
 use crate::space::{Coords, RoundTrip, Space};
 use crate::style::Skeleton;
@@ -28,7 +29,7 @@ pub const MAGIC: &[u8; 8] = b"GALILEO\0";
 /// and maps by the triangle rule; 7 adds link recency and Fink's layer;
 /// 8 adds the five-token grammar; 9 drops self-links (Huey's computed
 /// diagonal makes the map non-Euclidean), significant others, `SELF` and
-/// Fink's layer. Older files are rejected: their maps were measured by an
+/// Fink's layer, and adds the phase channel. Older files are rejected: their maps were measured by an
 /// old rule, so retrain from the texts).
 pub const VERSION: u32 = 9;
 
@@ -97,7 +98,7 @@ pub fn to_bytes(engine: &Engine) -> Result<Vec<u8>, StoreError> {
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&(json.len() as u32).to_le_bytes());
     out.extend_from_slice(&json);
-    let encoded = bincode::serde::encode_to_vec((&body, &m.grammar, engine.state()), bincode_config())
+    let encoded = bincode::serde::encode_to_vec((&body, &m.grammar, &m.phase, engine.state()), bincode_config())
         .map_err(|e| StoreError::Corrupt(e.to_string()))?;
     out.extend_from_slice(&encoded);
     Ok(out)
@@ -123,12 +124,12 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Engine, StoreError> {
     config.validate()?;
     let rest = &bytes[16 + json_len..];
     let decode_error = |e: bincode::error::DecodeError| StoreError::Corrupt(e.to_string());
-    let ((body, grammar, state), used): ((StoredMap, Grammar, State), _) =
+    let ((body, grammar, phase, state), used): ((StoredMap, Grammar, Phase, State), _) =
         bincode::serde::decode_from_slice(rest, bincode_config()).map_err(decode_error)?;
     if used != rest.len() {
         return Err(corrupt("trailing bytes"));
     }
-    validate(&body, &grammar, &state).map_err(StoreError::Corrupt)?;
+    validate(&body, &grammar, &phase, &state).map_err(StoreError::Corrupt)?;
     let n = body.words.len();
     let model = Model {
         config,
@@ -143,6 +144,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Engine, StoreError> {
         sentences: body.sentences,
         skeletons: body.skeletons,
         grammar,
+        phase,
     };
     Ok(Engine::assemble(model, state))
 }
@@ -191,7 +193,7 @@ fn grammar_ok(g: &Grammar, n: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn validate(b: &StoredMap, grammar: &Grammar, state: &State) -> Result<(), String> {
+fn validate(b: &StoredMap, grammar: &Grammar, phase: &Phase, state: &State) -> Result<(), String> {
     let n = b.words.len();
     let mut seen = std::collections::BTreeSet::new();
     check(b.words.iter().all(|w| !w.is_empty() && seen.insert(w)), "words must be unique and non-empty")?;
@@ -211,6 +213,17 @@ fn validate(b: &StoredMap, grammar: &Grammar, state: &State) -> Result<(), Strin
     check(b.sentences.iter().all(|s| s.concepts.iter().all(|&c| (c as usize) < n)), "sentence concepts")?;
     check(b.skeletons.iter().all(|s| s.slots >= 1 && s.template.matches("{}").count() == s.slots), "skeletons")?;
     grammar_ok(grammar, n)?;
+    let t = grammar.tokens();
+    check(
+        phase.is_empty()
+            || (phase.start.len() == t + 1
+                && phase.start.windows(2).all(|w| w[0] <= w[1])
+                && phase.start.last() == Some(&(phase.target.len() as u32))
+                && phase.target.iter().all(|&x| (x as usize) < t)
+                && phase.z.len() == phase.target.len() * 2 * phase.colors as usize
+                && phase.z.iter().all(|x| x.is_finite())),
+        "phase links",
+    )?;
     let d = &state.dynamics;
     let points_ok = |p: &crate::space::Points| coords_ok(&p.coords, n) && p.real_dims <= p.dims();
     check(points_ok(&d.rest) && points_ok(&d.current) && coords_ok(&d.velocity, n), "dynamics shapes")?;
