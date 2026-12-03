@@ -60,8 +60,12 @@ fn the_trained_map_is_not_flat_and_rebuilds_its_distances() {
     let e = engine(Config::default());
     let rt = &e.model().roundtrip;
     assert!(rt.pairs > 0 && rt.passes(), "{rt:?}");
-    let (_, imag, _) = e.model().space.spectrum_counts();
-    assert!(imag > 0, "warp {}", e.warp());
+    let ev = &e.model().space.eigenvalues;
+    let top = ev.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    let low = ev.iter().fold(0.0f64, |m, &x| m.min(x));
+    eprintln!("small text: most negative eigenvalue {low:.3e}, largest {top:.3e}, warp {}", e.warp());
+    // An imaginary axis well above rounding noise, on every platform.
+    assert!(low < -1e-6 * top, "most negative {low:e}, largest {top:e}");
 }
 
 #[test]

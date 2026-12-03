@@ -50,7 +50,10 @@ fn hot_and_iced_tea_are_loved_lukewarm_is_not() {
     let (hot, iced, luke) = (d(&e, "love", "hot"), d(&e, "love", "iced"), d(&e, "love", "lukewarm"));
     assert!(hot < luke && iced < luke, "love–hot {hot}, love–iced {iced}, love–lukewarm {luke}");
     let (_, imag, _) = e.model().space.spectrum_counts();
-    assert!(imag > 0, "the tea map is curved: warp {}", e.warp());
+    let ev = &e.model().space.eigenvalues;
+    let top = ev.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    let low = ev.iter().fold(0.0f64, |m, &x| m.min(x));
+    assert!(low < -1e-6 * top, "the tea map is curved, well above rounding: {low:e} vs {top:e}");
     eprintln!("tea: love–hot {hot:.3}, love–iced {iced:.3}, love–lukewarm {luke:.3}, hot–iced {:.3}, warp {:.4}, {imag} imaginary axes", d(&e, "hot", "iced"), e.warp());
 }
 
