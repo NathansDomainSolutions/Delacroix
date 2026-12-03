@@ -21,7 +21,6 @@ delacroix-core.workspace = true
 delacroix-gpu = { workspace = true, optional = true }
 eframe.workspace = true
 rfd.workspace = true
-anyhow.workspace = true
 serde_json.workspace = true
 image = { version = "0.25", default-features = false, features = ["png"] }
 

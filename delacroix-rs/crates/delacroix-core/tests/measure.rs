@@ -1,7 +1,7 @@
-//! The measurement standard, the round trip on trained text, direction,
-//! and the collective self.
+//! The map rule, the round trip on trained text, and direction.
 
-use delacroix_core::{Config, DistanceRule, Document, Engine, Tag, WindowShape, SELF};
+use delacroix_core::space::{lengths, squared_distances, Space};
+use delacroix_core::{Config, Document, Engine, Tag};
 
 const TEXT: &str = "New York is a big city. I moved to New York last year. New York never sleeps. \
     The big city is loud at night. We love the quiet park in the city. Our park has old trees. \
@@ -17,28 +17,19 @@ fn engine(config: Config) -> Engine {
 }
 
 #[test]
-fn defaults_are_the_agreed_standard() {
-    let c = Config::default();
-    assert_eq!(c.distance, DistanceRule::Triangle);
-    assert_eq!(c.sentence_boundary_weight, 1.0, "Huey's boundary weakening is off by default");
-    assert_eq!(c.window_shape, WindowShape::Temporal);
-    assert!(!c.fink.feedback, "cognitive responses are off by default");
-    assert!(["we", "us", "our", "ours", "ourselves"].iter().all(|w| c.first_person.contains(&w.to_string())));
-}
-
-#[test]
-fn the_default_map_is_the_triangle_rule_on_measured_self_links() {
-    // d²(i,j) = S(i,i) + S(j,j) − 2·S(i,j), S the links (× the fixed unit,
-    // 100) with each concept's self-link measured while reading. No
-    // frequency adjustment, no division by anything from the data.
+fn the_map_is_the_triangle_rule_on_hueys_computed_diagonal() {
+    // d²(i,j) = S(i,i) + S(j,j) − 2·S(i,j), S the links × the fixed unit
+    // (100) with S(i,i) = Σ_k |λ_k| v_ik² computed from the links. No
+    // self-links, no division by anything from the data.
     let e = engine(Config::default());
     let (w, space) = (&e.model().w, &e.model().space);
     let n = space.n();
+    assert!(w.zero_diagonal(), "no self-links");
+    let links: Vec<f64> = w.data().iter().map(|&x| x as f64).collect();
+    let len2 = lengths(&links, n);
     for i in 0..n {
-        assert!(w.get(i, i) > 0.0, "{}: measured self-link", e.vocab().word(i as u32));
         for j in i + 1..n {
-            let s = |a: usize, b: usize| w.get(a, b) as f64;
-            let want = 100.0 * (s(i, i) + s(j, j) - 2.0 * s(i, j));
+            let want = 100.0 * (len2[i] + len2[j] - 2.0 * w.get(i, j) as f64);
             let got = space.dist2(i, j);
             assert!((got - want).abs() <= 1e-4 * want.abs().max(1e-3), "{i},{j}: {got} vs {want}");
         }
@@ -47,41 +38,30 @@ fn the_default_map_is_the_triangle_rule_on_measured_self_links() {
 }
 
 #[test]
-fn hebbian_self_links_make_the_default_map_flat() {
-    // Hebb's rule adds lr·a aᵀ every step, so S is a Gram matrix of the
-    // reading history and d² = lr·Σ_t (a_i − a_j)² ≥ 0: no imaginary axes,
-    // warp 1. (Imaginary axes, when they appear, come from other rules.)
+fn links_that_disagree_give_imaginary_axes() {
+    // A path a–b–c–d: a and d never fire together, nor do a and c. A
+    // diagonal measured while reading would make this flat; Huey's computed
+    // diagonal lets the links' disagreement show as imaginary axes.
+    let n = 4;
+    let mut w = vec![0.0; n * n];
+    for (i, j) in [(0, 1), (1, 2), (2, 3)] {
+        w[i * n + j] = 1.0;
+        w[j * n + i] = 1.0;
+    }
+    let (d2, _) = squared_distances(&w, n, 100.0);
+    let s = Space::from_squared(&d2, n, 1e-9).unwrap();
+    let (_, imag, _) = s.spectrum_counts();
+    assert!(imag > 0, "eigenvalues {:?}", s.eigenvalues);
+    assert!(s.round_trip(&d2).passes());
+}
+
+#[test]
+fn the_trained_map_is_not_flat_and_rebuilds_its_distances() {
     let e = engine(Config::default());
-    let (pos, _, _) = e.model().space.spectrum_counts();
-    assert!(e.model().space.eigenvalues.iter().all(|&x| x >= -1e-10));
-    assert!(pos > 0 && (e.warp() - 1.0).abs() < 1e-9, "warp {}", e.warp());
-}
-
-#[test]
-fn the_old_rule_sits_on_a_fixed_standard() {
-    // Words that never fire together sit at exactly the criterion (100), and
-    // nothing stretches the closest pair down to 0.
-    let e = engine(Config { distance: DistanceRule::Direct, ..Config::default() });
-    let space = &e.model().space;
-    let n = space.n();
-    let mut d = Vec::new();
-    for i in 0..n {
-        for j in i + 1..n {
-            d.push(delacroix_core::space::signed_sqrt(space.dist2(i, j)));
-        }
-    }
-    let max = d.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    assert!((max - 100.0).abs() < 1e-6, "pairs that never fire together are at 100 ({max})");
-}
-
-#[test]
-fn training_reports_an_exact_round_trip() {
-    for rule in DistanceRule::ALL {
-        let e = engine(Config { distance: rule, ..Config::default() });
-        let rt = &e.model().roundtrip;
-        assert!(rt.pairs > 0);
-        assert!(rt.passes(), "{rule:?}: {rt:?}");
-    }
+    let rt = &e.model().roundtrip;
+    assert!(rt.pairs > 0 && rt.passes(), "{rt:?}");
+    let (_, imag, _) = e.model().space.spectrum_counts();
+    assert!(imag > 0, "warp {}", e.warp());
 }
 
 #[test]
@@ -95,8 +75,7 @@ fn new_comes_before_york() {
 }
 
 #[test]
-fn we_and_our_are_the_collective_self() {
+fn person_words_are_not_concepts() {
     let e = engine(Config::default());
-    assert!(e.vocab().id(SELF).is_some(), "we/our in the author's words become SELF");
-    assert!(e.vocab().id("we").is_none() && e.vocab().id("our").is_none());
+    assert!(["we", "our", "i"].iter().all(|w| e.vocab().id(w).is_none()));
 }

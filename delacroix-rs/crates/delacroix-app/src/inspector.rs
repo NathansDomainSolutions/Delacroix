@@ -7,7 +7,7 @@ use crate::theme;
 use crate::theme::bar;
 use delacroix_core::cluster::members;
 use delacroix_core::engine::Source;
-use delacroix_core::{Engine, SELF};
+use delacroix_core::Engine;
 use eframe::egui::{self, RichText};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -20,7 +20,7 @@ pub const TABS: [(Tab, &str); 9] = [
     (Tab::Eigen, "Eigenvalues · warp"),
     (Tab::Clusters, "Clusters"),
     (Tab::Motion, "Motion"),
-    (Tab::SelfTab, "Self"),
+    (Tab::Mass, "Mass"),
     (Tab::Style, "Style"),
     (Tab::Messages, "Messages"),
     (Tab::Direction, "Direction"),
@@ -61,7 +61,7 @@ pub fn show(ui: &mut egui::Ui, st: &mut AppState) {
             Tab::Eigen => eigen(ui, &engine),
             Tab::Clusters => clusters(ui, &engine),
             Tab::Motion => motion(ui, &engine),
-            Tab::SelfTab => self_tab(ui, &engine),
+            Tab::Mass => mass(ui, &engine),
             Tab::Style => style(ui, &engine),
             Tab::Messages => messages(ui, &engine),
             Tab::Direction => direction(ui, &engine),
@@ -316,54 +316,12 @@ fn motion(ui: &mut egui::Ui, e: &Engine) {
     });
 }
 
-fn self_tab(ui: &mut egui::Ui, e: &Engine) {
-    let cur = &e.dynamics().current;
+fn mass(ui: &mut egui::Ui, e: &Engine) {
     let mut heavy: Vec<(usize, f64)> = e.dynamics().mass.iter().copied().enumerate().collect();
     heavy.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    match e.vocab().self_id() {
-        None => muted(
-            ui,
-            "No SELF yet: switch on Learn from the conversation in Settings (your I/me become SELF) or import significant others (their \"you\").",
-        ),
-        Some(me) => {
-            let p = cur.row(me as usize);
-            let mut d: Vec<(u32, f64)> =
-                (0..cur.n() as u32).filter(|&i| i != me).map(|i| (i, dist(cur, cur.row(i as usize), p))).collect();
-            d.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
-            if let Some(g) = e.vocab().id("good") {
-                ui.label(format!("SELF → good: {:.3}", dist(cur, cur.row(g as usize), p)));
-            }
-            ui.columns(2, |c| {
-                c[0].strong("Nearest to SELF");
-                for (i, x) in d.iter().take(10) {
-                    c[0].label(format!("{}  {x:.2}", e.vocab().word(*i)));
-                }
-                c[1].strong("Farthest from SELF");
-                for (i, x) in d.iter().rev().take(10) {
-                    c[1].label(format!("{}  {x:.2}", e.vocab().word(*i)));
-                }
-            });
-        }
-    }
-    let influences = &e.state().influences;
-    if !influences.is_empty() {
-        ui.strong("Significant others (Woelfel & Fink, pp. 153, 167)");
-        for i in influences {
-            ui.label(format!(
-                "{} ×{}: you are {} — SELF moved from {:.2} to {:.2} away",
-                i.name,
-                i.significance,
-                i.labels.join(", "),
-                i.before,
-                i.after
-            ));
-        }
-        ui.add_space(6.0);
-    }
-    ui.strong("Heaviest concepts (mass is memory)");
-    for (i, m) in heavy.iter().take(10) {
-        let w = e.vocab().word(*i as u32);
-        ui.label(format!("{}  {m:.2}", if w == SELF { "SELF" } else { w }));
+    ui.strong("Heaviest concepts (mass is vector length, √S_ii)");
+    for (i, m) in heavy.iter().take(20) {
+        ui.label(format!("{}  {m:.2}", e.vocab().word(*i as u32)));
     }
 }
 

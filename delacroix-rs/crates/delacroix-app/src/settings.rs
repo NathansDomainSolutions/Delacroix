@@ -35,15 +35,6 @@ fn training_data(ui: &mut egui::Ui, st: &mut AppState) {
                 st.load_paths(paths, Tag::Text);
             }
         }
-        if ui
-            .button("Import a speaker…")
-            .on_hover_text("One file per person, named after them (Mom.txt). Mom@3.txt counts three times as much.")
-            .clicked()
-        {
-            if let Some(paths) = text_files().pick_files() {
-                st.load_paths(paths, Tag::Other);
-            }
-        }
     });
     let mut remove = None;
     for (k, d) in st.documents.iter().enumerate() {
@@ -51,7 +42,6 @@ fn training_data(ui: &mut egui::Ui, st: &mut AppState) {
             let kind = match d.tag {
                 Tag::Text => "text",
                 Tag::Author => "you",
-                Tag::Other => "other",
             };
             let name = if crate::app::is_sample(d) { format!("{} (built-in sample)", d.name) } else { d.name.clone() };
             if ui.small_button("×").on_hover_text("Forget this and relearn").clicked() {
@@ -94,11 +84,6 @@ fn model(ui: &mut egui::Ui, st: &mut AppState) {
         ui.label(RichText::new(format!("≈ {need} to train")).small().color(theme::MUTED));
     });
     theme::note(ui, "How many of the most frequent words become neurons. More keeps more of the text; memory grows with the square.");
-    let mut on = st.config.use_self;
-    if ui.checkbox(&mut on, "SELF concept").changed() {
-        st.set_use_self(on);
-    }
-    theme::note(ui, "\u{201c}I\u{201d} in your writing and \u{201c}you\u{201d} from significant others become one concept, SELF, which messages and people can move.");
 }
 
 fn view(ui: &mut egui::Ui, st: &mut AppState) {

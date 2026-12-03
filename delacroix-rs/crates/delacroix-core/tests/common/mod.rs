@@ -9,19 +9,11 @@ pub fn real_points(rows: &[Vec<f64>], dims: usize) -> Points {
     Points { coords: Coords::from_rows(rows, dims), real_dims: dims }
 }
 
-/// The standard dynamics (no Fink layer): the tests that use it check how a
-/// message's impulse moves concepts on the map.
-pub fn standard(mut config: Config) -> Config {
-    config.fink.enabled = false;
-    config
-}
-
-/// An engine whose concepts sit at the given 2-D (real) points, under the
-/// standard dynamics (the layouts have no links, so no springs).
+/// An engine whose concepts sit at the given 2-D (real) points (no links).
 pub fn layout(words: &[&str], points: &[(f64, f64)], config: Config) -> Engine {
     let rows: Vec<Vec<f64>> = points.iter().map(|&(x, y)| vec![x, y]).collect();
     let real = Coords::from_rows(&rows, 2);
-    Engine::with_layout(standard(config), words, real, Coords::zeros(words.len(), 0)).unwrap()
+    Engine::with_layout(config, words, real, Coords::zeros(words.len(), 0)).unwrap()
 }
 
 /// Position of a word.

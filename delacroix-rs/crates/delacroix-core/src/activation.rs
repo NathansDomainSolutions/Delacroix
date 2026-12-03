@@ -2,12 +2,12 @@
 //!
 //! The query words are clamped on. Each cycle every neuron receives the
 //! weighted activation of its neighbours, keeps `1 − decay` of its own, and is
-//! squashed by the transfer function. Then the neurons compete: the best
+//! clipped to `[0, 1]` (CATPAC's default transfer). Then the neurons compete: the best
 //! `top_k − #clamped` keep their activation, the rest are inhibited.
-//! Activation is bounded only by the transfer function, as in Pony's `cycle`;
+//! Activation is bounded only by that clip, as in Pony's `cycle`;
 //! nothing divides a neuron's input by the network's total activity.
 
-use crate::config::{Config, Transfer};
+use crate::config::Config;
 use crate::mat::Mat32;
 use rayon::prelude::*;
 
@@ -22,25 +22,16 @@ pub struct SpreadParams {
     pub top_k: usize,
     /// Losers keep `1 − inhibition`.
     pub inhibition: f32,
-    /// Squashing function.
-    pub transfer: Transfer,
-    /// Inputs stay on.
-    pub clamping: bool,
-    /// Optional threshold: activations below it become 0 after each cycle.
-    pub threshold: Option<f32>,
 }
 
 impl SpreadParams {
-    /// The parameters given by a [`Config`] (no in-cycle threshold).
+    /// The parameters given by a [`Config`].
     pub fn from_config(c: &Config) -> Self {
         SpreadParams {
             cycles: c.cycles,
             decay: c.decay as f32,
             top_k: c.top_k,
             inhibition: c.inhibition as f32,
-            transfer: c.transfer,
-            clamping: c.clamping,
-            threshold: None,
         }
     }
 }
@@ -90,40 +81,25 @@ pub fn mat_vec(w: &Mat32, a: &[f32], out: &mut [f32]) {
     }
 }
 
-/// Run spreading activation from the clamped `inputs`.
+/// Run spreading activation from the `inputs`, which stay on (clamped).
 pub fn spread(w: &Mat32, inputs: &[u32], p: &SpreadParams) -> Spread {
-    spread_primed(w, inputs, &[], p)
-}
-
-/// Spreading activation that starts from a `prime` pattern as well as the
-/// clamped inputs: the feedback loop feeds earlier output back in this way.
-/// `prime` is ignored unless it has one value per neuron.
-pub fn spread_primed(w: &Mat32, inputs: &[u32], prime: &[f32], p: &SpreadParams) -> Spread {
     let n = w.n();
     let mut inputs: Vec<u32> = inputs.iter().copied().filter(|&i| (i as usize) < n).collect();
     inputs.sort_unstable();
     inputs.dedup();
-    let mut a = if prime.len() == n { prime.iter().map(|x| x.clamp(-1.0, 1.0)).collect() } else { vec![0.0f32; n] };
+    let mut a = vec![0.0f32; n];
     for &i in &inputs {
         a[i as usize] = 1.0;
     }
     let mut states = vec![a.clone()];
     let mut net = vec![0.0f32; n];
-    let clamped: &[u32] = if p.clamping { &inputs } else { &[] };
     for _ in 0..p.cycles {
         mat_vec(w, &a, &mut net);
         for i in 0..n {
-            a[i] = p.transfer.apply(a[i] * (1.0 - p.decay) + net[i]);
+            a[i] = (a[i] * (1.0 - p.decay) + net[i]).clamp(0.0, 1.0);
         }
-        compete(&mut a, clamped, p.top_k, p.inhibition);
-        if let Some(t) = p.threshold {
-            for x in a.iter_mut() {
-                if *x < t {
-                    *x = 0.0;
-                }
-            }
-        }
-        for &i in clamped {
+        compete(&mut a, &inputs, p.top_k, p.inhibition);
+        for &i in &inputs {
             a[i as usize] = 1.0;
         }
         states.push(a.clone());
@@ -177,16 +153,6 @@ mod tests {
         assert_eq!(a[3], 0.0);
         assert_eq!(s.states.len(), p.cycles + 1);
         assert_eq!(rank(&s)[..2], [0, 1]);
-    }
-
-    #[test]
-    fn a_prime_carries_earlier_output() {
-        let p = SpreadParams::from_config(&Config::default());
-        let plain = spread(&chain(), &[0], &p);
-        let primed = spread_primed(&chain(), &[0], &[0.0, 0.0, 0.0, 0.9], &p);
-        assert_eq!(plain.states[0][3], 0.0);
-        assert!((primed.states[0][3] - 0.9).abs() < 1e-6, "the echo starts lit");
-        assert_eq!(spread_primed(&chain(), &[0], &[1.0], &p), plain, "a prime of the wrong length is ignored");
     }
 
     #[test]

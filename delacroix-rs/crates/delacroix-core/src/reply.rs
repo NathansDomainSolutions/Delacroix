@@ -5,18 +5,13 @@
 //! the halo of a Hebbian learner) and says the concepts that light up in
 //! Delacroix's own words: sentences built from its own neurons only, the lit
 //! concepts joined by grammar neurons in the word order it has heard
-//! ([`crate::grammar`]). Of the most fluent sentences it says the one that
-//! best fits both the thought and the self:
-//! `|c_s − centroid| + self_weight · |c_s − SELF|`. What is chosen is what
-//! fits the self, not what is rewarded [Woelfel & Fink 1980, pp. 163–165].
+//! ([`crate::grammar`]). Of the most fluent sentences it says the one whose
+//! concepts lie closest to the thought (the activation-weighted centroid of
+//! the lit concepts, signed distance on every axis).
 //!
-//! Answering has two parts. [`Engine::answer`] is the reply itself, and is
-//! quick. [`Engine::digest`] is what the input does to the mind afterwards:
-//! its messages settle in Fink's layer and the concepts it named set the
-//! oscillators swinging (the thinking, which carries on into the next
-//! reply). In Fink's formulation B neither moves a concept's position nor
-//! changes a link, so the reply is the same whether it is read before or
-//! after the digesting.
+//! Answering has two parts. [`Engine::answer`] is the reply itself.
+//! [`Engine::digest`] is what the input does to the map afterwards: its
+//! messages ("A is B") move concepts straight to their final positions.
 
 use crate::activation::{rank, spread, Spread, SpreadParams};
 use crate::amg::{generate, AmgOption, AmgParams};
@@ -24,7 +19,7 @@ use crate::engine::{Engine, LoggedMessage, Source};
 use crate::grammar::Token;
 use crate::messages::{parse, Message};
 use crate::space::{signed_sqrt, Points};
-use crate::text::{sentences, Tokenizer, Voice, SELF};
+use crate::text::{sentences, Tokenizer};
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -51,32 +46,10 @@ pub struct Reply {
 /// [`Engine::digest`]).
 #[derive(Clone, Debug, Default)]
 pub struct Digest {
-    /// Messages to settle in Fink's layer.
+    /// Messages to apply.
     pub messages: Vec<Message>,
-    /// Concepts the input named: they set the oscillators swinging.
-    pub named: Vec<u32>,
     /// The engine a `test` command already moved, if it did.
     pub moved: Option<Engine>,
-}
-
-fn reported_regex() -> &'static Regex {
-    static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)^\s*(?P<who>[\p{L}][\p{L}'\- ]{0,30}?)\s+(?:says|said|tells me|told me|thinks|thought)\s+(?:that\s+)?(?P<what>.+)$")
-            .expect("regex")
-    })
-}
-
-/// "Mom says I am brave" → (`Some("Mom")`, "I am brave"); anything else is
-/// the user's own words.
-pub fn reported(sentence: &str) -> (Option<&str>, &str) {
-    match reported_regex().captures(sentence) {
-        Some(c) => {
-            let (who, what) = (c.name("who").expect("who"), c.name("what").expect("what"));
-            (Some(who.as_str().trim()), &sentence[what.start()..])
-        }
-        None => (None, sentence),
-    }
 }
 
 fn command_regex() -> &'static Regex {
@@ -86,7 +59,7 @@ fn command_regex() -> &'static Regex {
 
 impl Engine {
     /// Answer an input and digest it: the reply, and the engine after it
-    /// (messages settled, the thought swinging), if anything changed.
+    /// (messages applied), if anything changed.
     pub fn respond(&self, input: &str) -> (Reply, Option<Engine>) {
         let (reply, digest) = self.answer(input);
         let moved = digest.map(|d| self.digest(&d));
@@ -108,35 +81,22 @@ impl Engine {
         let tok = Tokenizer::new(self.config());
         let messages: Vec<Message> = sentences(input)
             .iter()
-            .filter_map(|s| {
-                let (speaker, said) = reported(s);
-                // "I think …" is the user's own message, not reported speech.
-                let first_person =
-                    |w: &&str| self.config().first_person.iter().any(|f| f.eq_ignore_ascii_case(w.trim()));
-                let speaker = speaker.filter(|w| !first_person(w));
-                let voice = if speaker.is_some() { Voice::Reported } else { Voice::Author };
-                let msg = parse(said, voice, &tok, self.vocab(), self.config())?;
-                Some(Message { speaker: speaker.map(str::to_string), ..msg })
-            })
+            .filter_map(|s| parse(s, &tok, self.vocab(), self.config()))
             .collect();
         let mut reply = self.reply(input);
         reply.messages = messages.iter().map(|m| LoggedMessage { message: m.clone(), source: Source::Chat }).collect();
-        let named = self.named(input);
-        let thinks = self.config().fink.enabled && self.config().fink.think_cycles > 0.0 && !named.is_empty();
-        let digest = (!messages.is_empty() || thinks).then_some(Digest { messages, named, moved: None });
+        let digest = (!messages.is_empty()).then_some(Digest { messages, moved: None });
         (reply, digest)
     }
 
-    /// What an input does to the mind after the reply: its messages settle
-    /// in Fink's layer, then the concepts it named swing for
-    /// `fink.think_cycles` cycles. The swinging carries on into the next reply.
+    /// What an input does to the map after the reply: its messages move the
+    /// concepts to their final positions.
     pub fn digest(&self, d: &Digest) -> Engine {
         let base = d.moved.as_ref().unwrap_or(self);
-        let settled = if d.messages.is_empty() { None } else { Some(base.apply_messages(&d.messages)) };
-        let base = settled.as_ref().unwrap_or(base);
-        match base.thought_with_state(&d.named).2 {
-            Some(after) => base.after_thought(after),
-            None => base.clone(),
+        if d.messages.is_empty() {
+            base.clone()
+        } else {
+            base.apply_messages(&d.messages)
         }
     }
 
@@ -144,7 +104,7 @@ impl Engine {
     fn named(&self, input: &str) -> Vec<u32> {
         let tok = Tokenizer::new(self.config());
         let mut ids: Vec<u32> = Vec::new();
-        for id in self.vocab().encode(&tok.tokenize(input, true)) {
+        for id in self.vocab().encode(&tok.tokenize(input)) {
             if !ids.contains(&id) {
                 ids.push(id);
             }
@@ -176,14 +136,12 @@ impl Engine {
     /// Say the thought in Delacroix's own words ([`crate::grammar`]): build
     /// sentences from the lit concepts and the grammar neurons, keep those
     /// that say the most asked-about concepts, and of the `speak_choices`
-    /// most fluent choose by Woelfel's rule, the one closest to the thought
-    /// and to the self. If an asked-about concept is left unsaid, a second
+    /// most fluent choose the one closest to the thought. If an asked-about concept is left unsaid, a second
     /// sentence runs on from the first and says it.
     fn say(&self, selected: &[(u32, f32)], asked: &[u32], a: &[f32], centroid: Option<&[f64]>) -> Option<String> {
-        let me = self.vocab().self_id();
-        let mut thought: Vec<(u32, f32)> = selected.iter().copied().filter(|&(c, _)| Some(c) != me).collect();
+        let mut thought: Vec<(u32, f32)> = selected.to_vec();
         for &c in asked {
-            if Some(c) != me && !thought.iter().any(|&(t, _)| t == c) {
+            if !thought.iter().any(|&(t, _)| t == c) {
                 thought.push((c, a.get(c as usize).copied().unwrap_or(0.0).max(f32::EPSILON)));
             }
         }
@@ -193,7 +151,7 @@ impl Engine {
         // A second sentence, running on from the first, says what was asked
         // about and the first left out.
         let rest: Vec<(u32, f32)> = thought.iter().copied().filter(|(c, _)| !first.contains(c)).collect();
-        let wanted: Vec<u32> = asked.iter().copied().filter(|c| Some(*c) != me && !first.contains(c)).collect();
+        let wanted: Vec<u32> = asked.iter().copied().filter(|c| !first.contains(c)).collect();
         if !wanted.is_empty() {
             if let Some(second) = self.sentence(&rest, &wanted, &first, centroid) {
                 text.push(' ');
@@ -203,7 +161,7 @@ impl Engine {
         Some(text)
     }
 
-    /// One sentence for a thought, chosen by the self rule among the most
+    /// One sentence for a thought, the closest to the thought among the most
     /// fluent that say the most of `asked`, running on from `before`.
     fn sentence(
         &self,
@@ -214,7 +172,6 @@ impl Engine {
     ) -> Option<Vec<Token>> {
         let cfg = self.config();
         let g = &self.model().grammar;
-        let me = self.vocab().self_id();
         let params = crate::grammar::SpeakParams {
             focus: cfg.speak_focus,
             beam: cfg.speak_beam,
@@ -229,9 +186,7 @@ impl Engine {
         let fit = |concepts: &[u32]| -> f64 {
             let (Some(q), false) = (centroid, concepts.is_empty()) else { return 0.0 };
             let c = crate::index::centroid(concepts, cur);
-            let to = |p: &[f64]| signed_sqrt(cur.dist2_between(&c, p));
-            let to_self = me.filter(|&i| (i as usize) < cur.n()).map_or(0.0, |i| to(cur.row(i as usize)));
-            to(q) + cfg.self_weight * to_self
+            signed_sqrt(cur.dist2_between(&c, q))
         };
         let best = choices.min_by(|x, y| fit(&x.concepts).total_cmp(&fit(&y.concepts)))?;
         Some(best.tokens.clone())
@@ -264,11 +219,8 @@ impl Engine {
 
     /// Resolve a phrase from a command to a concept.
     fn concept(&self, phrase: &str) -> Option<u32> {
-        if phrase.trim().eq_ignore_ascii_case("self") {
-            return self.vocab().id(SELF);
-        }
         let tok = Tokenizer::new(self.config());
-        self.vocab().encode(&tok.tokenize(phrase, true)).first().copied()
+        self.vocab().encode(&tok.tokenize(phrase)).first().copied()
     }
 
     /// The best messages that move concept `x` toward `y` (AMG).
@@ -355,13 +307,6 @@ fn observed_angle(predicted: &[f64], delta: &[f64], pts: &Points) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reported_speech() {
-        assert_eq!(reported("Mom says I am brave"), (Some("Mom"), "I am brave"));
-        assert_eq!(reported("my teacher told me that you are lazy"), (Some("my teacher"), "you are lazy"));
-        assert_eq!(reported("Stars are lanterns"), (None, "Stars are lanterns"));
-    }
 
     #[test]
     fn command_pattern() {

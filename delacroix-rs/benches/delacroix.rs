@@ -4,7 +4,7 @@
 use delacroix_core::docs::synthetic_text;
 use delacroix_core::hebb::train_associations;
 use delacroix_core::mat::Mat32;
-use delacroix_core::space::{distances, inconsistency, Space};
+use delacroix_core::space::{inconsistency, signed_sqrt, squared_distances, Space};
 use delacroix_core::text::Tokenizer;
 use delacroix_core::vocab::Vocab;
 use delacroix_core::{Config, Document, Engine, Tag};
@@ -12,7 +12,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use std::hint::black_box;
 use std::time::Duration;
 
-/// A deterministic symmetric link matrix with entries in [0, 0.5).
+/// A deterministic symmetric link matrix with entries in [0, 0.5) (zero diagonal).
 fn links(n: usize) -> Mat32 {
     let mut w = Mat32::zeros(n);
     let mut s: u64 = 42;
@@ -33,7 +33,7 @@ fn hebb(c: &mut Criterion) {
     g.sample_size(10).measurement_time(Duration::from_secs(20));
     for neurons in [120, 2000] {
         let config = Config { max_neurons: neurons, ..Config::default() };
-        let tokens = vec![Tokenizer::new(&config).tokenize(&text, false)];
+        let tokens = vec![Tokenizer::new(&config).tokenize(&text)];
         let vocab = Vocab::build(&tokens, neurons, &[]);
         let streams = vec![vocab.stream(&tokens[0])];
         g.bench_with_input(BenchmarkId::from_parameter(neurons), &streams, |b, s| {
@@ -43,13 +43,19 @@ fn hebb(c: &mut Criterion) {
     g.finish();
 }
 
+/// The map's signed squared distances for a link matrix.
+fn d2(w: &Mat32) -> Vec<f64> {
+    let s: Vec<f64> = w.data().iter().map(|&x| x as f64).collect();
+    squared_distances(&s, w.n(), 100.0).0
+}
+
 fn mds(c: &mut Criterion) {
     let mut g = c.benchmark_group("mds");
     g.sample_size(10).measurement_time(Duration::from_secs(30));
     for n in [250, 1000, 2000] {
         let w = links(n);
         g.bench_with_input(BenchmarkId::from_parameter(n), &w, |b, w| {
-            b.iter(|| black_box(Space::from_weights(w, 100.0, 1e-9).unwrap()))
+            b.iter(|| black_box(Space::from_squared(&d2(w), n, 1e-9).unwrap()))
         });
     }
     g.finish();
@@ -59,7 +65,7 @@ fn inconsistency_scan(c: &mut Criterion) {
     let mut g = c.benchmark_group("inconsistency");
     g.sample_size(10).measurement_time(Duration::from_secs(20));
     for n in [250, 1000, 2000] {
-        let d = distances(&links(n), 100.0);
+        let d: Vec<f64> = d2(&links(n)).into_iter().map(signed_sqrt).collect();
         g.bench_with_input(BenchmarkId::from_parameter(n), &d, |b, d| b.iter(|| black_box(inconsistency(d, n, 1e-7))));
     }
     g.finish();

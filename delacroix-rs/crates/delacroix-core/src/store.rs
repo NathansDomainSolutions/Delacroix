@@ -26,8 +26,11 @@ pub const MAGIC: &[u8; 8] = b"GALILEO\0";
 /// speaking settings; 5 moves concepts on every axis, real and imaginary, and
 /// measures motion without Procrustes; 6 measures self-links while reading
 /// and maps by the triangle rule; 7 adds link recency and Fink's layer;
-/// 8 adds the five-token grammar; version 7 grammar is rebuilt from saved text).
-pub const VERSION: u32 = 8;
+/// 8 adds the five-token grammar; 9 drops self-links (Huey's computed
+/// diagonal makes the map non-Euclidean), significant others, `SELF` and
+/// Fink's layer. Older files are rejected: their maps were measured by an
+/// old rule, so retrain from the texts).
+pub const VERSION: u32 = 9;
 
 /// Why a state file could not be saved or loaded.
 #[derive(Debug, Error)]
@@ -56,8 +59,6 @@ struct StoredMap {
     counts: Vec<u64>,
     w: Vec<f32>,
     f: Vec<f32>,
-    last_fired: Vec<u32>,
-    read_steps: u32,
     eigenvalues: Vec<f64>,
     real: Coords,
     imag: Coords,
@@ -66,20 +67,6 @@ struct StoredMap {
     merges: Vec<Merge>,
     sentences: Vec<Sentence>,
     skeletons: Vec<Skeleton>,
-}
-
-// Bincode writes struct fields consecutively. Versions 7 and 8 have the
-// same map prefix and dynamic state, with different grammar tables between.
-#[derive(Deserialize)]
-struct GrammarV7 {
-    _neurons: u32,
-    _words: Vec<String>,
-    _capital: Vec<bool>,
-    _unigram: Vec<u32>,
-    _follows: Vec<u32>,
-    _bigram: Vec<(u32, u32, u32)>,
-    _trigram: Vec<(u32, u32, u32, u32)>,
-    _total: u64,
 }
 
 fn bincode_config() -> impl bincode::config::Config {
@@ -96,8 +83,6 @@ pub fn to_bytes(engine: &Engine) -> Result<Vec<u8>, StoreError> {
         counts: m.vocab.counts().to_vec(),
         w: m.w.data().to_vec(),
         f: m.f.data().to_vec(),
-        last_fired: m.last_fired.clone(),
-        read_steps: m.read_steps,
         eigenvalues: m.space.eigenvalues.clone(),
         real: m.space.real.clone(),
         imag: m.space.imag.clone(),
@@ -129,29 +114,17 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Engine, StoreError> {
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     };
     let version = word(8)?;
-    if version != 7 && version != VERSION {
+    if version != VERSION {
         return Err(StoreError::BadVersion(version));
     }
     let json_len = word(12)? as usize;
     let json = bytes.get(16..16 + json_len).ok_or_else(|| corrupt("truncated configuration"))?;
-    let mut config: Config = serde_json::from_slice(json).map_err(|e| StoreError::Corrupt(e.to_string()))?;
-    // Self-replies are historical observations, never new training exposures.
-    if version == 7 {
-        config.fink.feedback = false;
-    }
+    let config: Config = serde_json::from_slice(json).map_err(|e| StoreError::Corrupt(e.to_string()))?;
     config.validate()?;
     let rest = &bytes[16 + json_len..];
     let decode_error = |e: bincode::error::DecodeError| StoreError::Corrupt(e.to_string());
-    let ((body, grammar, state), used) = if version == 7 {
-        let ((map, _, state), used): ((StoredMap, GrammarV7, State), _) =
-            bincode::serde::decode_from_slice(rest, bincode_config()).map_err(decode_error)?;
-        let vocab = Vocab::from_parts(map.words.clone(), map.counts.clone());
-        let texts = map.documents.iter().filter(|d| d.teaches_style()).map(|d| (d.text.as_str(), d.tag.voice()));
-        let grammar = Grammar::learn(texts, &crate::text::Tokenizer::new(&config), &vocab);
-        ((map, grammar, state), used)
-    } else {
-        bincode::serde::decode_from_slice(rest, bincode_config()).map_err(decode_error)?
-    };
+    let ((body, grammar, state), used): ((StoredMap, Grammar, State), _) =
+        bincode::serde::decode_from_slice(rest, bincode_config()).map_err(decode_error)?;
     if used != rest.len() {
         return Err(corrupt("trailing bytes"));
     }
@@ -163,8 +136,6 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Engine, StoreError> {
         vocab: Vocab::from_parts(body.words, body.counts),
         w: Mat32::from_vec(n, body.w).ok_or_else(|| corrupt("W shape"))?,
         f: Mat32::from_vec(n, body.f).ok_or_else(|| corrupt("F shape"))?,
-        last_fired: body.last_fired,
-        read_steps: body.read_steps,
         space: Space { eigenvalues: body.eigenvalues, real: body.real, imag: body.imag },
         inconsistency: body.inconsistency,
         roundtrip: body.roundtrip,
@@ -172,7 +143,6 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Engine, StoreError> {
         sentences: body.sentences,
         skeletons: body.skeletons,
         grammar,
-        mind_base: Default::default(),
     };
     Ok(Engine::assemble(model, state))
 }
@@ -228,10 +198,7 @@ fn validate(b: &StoredMap, grammar: &Grammar, state: &State) -> Result<(), Strin
     check(b.counts.len() == n, "counts length")?;
     let w = Mat32::from_vec(n, b.w.clone()).ok_or("W must be n × n")?;
     check(w.all_finite() && w.is_symmetric(), "W must be finite and symmetric")?;
-    check((0..n).all(|i| w.get(i, i) >= 0.0), "W's self-links must be nonnegative")?;
-    check(b.last_fired.is_empty() || b.last_fired.len() == n * n, "recency must be n × n")?;
-    check(state.springs.iter().all(|s| (s.a as usize) < n && (s.b as usize) < n), "springs")?;
-    check(state.osc.is_empty() || state.osc.len() == n, "oscillators")?;
+    check(w.zero_diagonal(), "W must have no self-links")?;
     let f = Mat32::from_vec(n, b.f.clone()).ok_or("F must be n × n")?;
     check(f.all_finite() && f.zero_diagonal(), "F must be finite with zero diagonal")?;
     check(b.eigenvalues.len() == n && b.eigenvalues.iter().all(|x| x.is_finite()), "eigenvalues")?;

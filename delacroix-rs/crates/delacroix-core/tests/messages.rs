@@ -2,19 +2,19 @@
 
 use delacroix_core::messages::{apply, parse, Direction, Kind};
 mod common;
-use delacroix_core::text::{Tokenizer, Voice};
+use delacroix_core::text::Tokenizer;
 use delacroix_core::vocab::Vocab;
-use delacroix_core::{dynamics::Dynamics, mat::Mat32, Config, SELF};
+use delacroix_core::{dynamics::Dynamics, mat::Mat32, Config};
 
 fn vocab() -> Vocab {
-    let words = ["stars", "lanterns", "candles", "bright", "night", SELF, "happy"];
+    let words = ["stars", "lanterns", "candles", "bright", "night", "dreams", "happy"];
     Vocab::from_parts(words.iter().map(|w| w.to_string()).collect(), vec![1; words.len()])
 }
 
 fn check(text: &str, kind: Kind, subjects: &[&str], objects: &[&str], force: f64) {
     let c = Config::default();
     let m =
-        parse(text, Voice::Author, &Tokenizer::new(&c), &vocab(), &c).unwrap_or_else(|| panic!("{text} should parse"));
+        parse(text, &Tokenizer::new(&c), &vocab(), &c).unwrap_or_else(|| panic!("{text} should parse"));
     assert_eq!(m.kind, kind, "{text}");
     assert_eq!(m.subjects, subjects, "{text}");
     assert_eq!(m.objects, objects, "{text}");
@@ -34,7 +34,7 @@ fn every_pattern_parses() {
     check("Stars are lanterns and candles", Kind::Existential, &["stars"], &["lanterns", "candles"], 1.0);
     check("Stars are like lanterns and candles", Kind::Like, &["stars"], &["lanterns", "candles"], 1.0);
     check("Stars remain the same.", Kind::Remains, &["stars"], &[], 1.0);
-    check("I am happy", Kind::Existential, &[SELF], &["happy"], 1.0);
+    check("Dreams are happy", Kind::Existential, &["dreams"], &["happy"], 1.0);
 }
 
 #[test]
@@ -44,14 +44,14 @@ fn other_sentences_yield_nothing() {
     for s in
         ["Stars shine at night.", "What are stars?", "Are stars lanterns?", "Comets are lanterns.", "Stars are comets."]
     {
-        assert!(parse(s, Voice::Author, &t, &vocab(), &c).is_none(), "{s}");
+        assert!(parse(s, &t, &vocab(), &c).is_none(), "{s}");
     }
 }
 
 #[test]
 fn like_moves_only_the_subject_toward_the_midpoint() {
     let c = Config::default();
-    let m = parse("stars are like lanterns and candles", Voice::Author, &Tokenizer::new(&c), &vocab(), &c).unwrap();
+    let m = parse("stars are like lanterns and candles", &Tokenizer::new(&c), &vocab(), &c).unwrap();
     assert_eq!(m.direction(), Direction::Toward);
     let rest = common::real_points(&[vec![0.0], vec![4.0], vec![8.0], vec![0.0], vec![0.0], vec![0.0], vec![0.0]], 1);
     let mut d = Dynamics::new(rest, vec![1.0; 7]);
@@ -70,7 +70,7 @@ fn like_moves_only_the_subject_toward_the_midpoint() {
 #[test]
 fn negation_pushes_apart() {
     let c = Config::default();
-    let m = parse("stars are not lanterns", Voice::Author, &Tokenizer::new(&c), &vocab(), &c).unwrap();
+    let m = parse("stars are not lanterns", &Tokenizer::new(&c), &vocab(), &c).unwrap();
     let rest = common::real_points(&(0..7).map(|i| vec![i as f64]).collect::<Vec<_>>(), 1);
     let mut d = Dynamics::new(rest, vec![1.0; 7]);
     apply(&m, &vocab(), &mut d);

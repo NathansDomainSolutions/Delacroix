@@ -23,7 +23,7 @@ pub fn read_paths(paths: &[PathBuf], tag: Tag) -> Result<Vec<Document>, String> 
             docs.extend(read_folder(p, tag).map_err(|e| e.to_string())?);
         } else {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            docs.push(Document::from_file(name, read_document(p).map_err(|e| e.to_string())?, tag));
+            docs.push(Document::new(name, read_document(p).map_err(|e| e.to_string())?, tag));
         }
     }
     Ok(docs)
@@ -41,13 +41,12 @@ impl AppState {
     /// Read files or folders and train on them. Text files replace the
     /// built-in sample; everything else is added to the corpus.
     pub fn load_paths(&mut self, paths: Vec<PathBuf>, tag: Tag) -> bool {
-        // New training text replaces the built-in sample; a speaker or your own
-        // writing is added to it (they teach no grammar of their own).
+        // New training text replaces the built-in sample; your own writing is
+        // added to it.
         let base: Vec<Document> =
             self.documents.iter().filter(|d| tag != Tag::Text || !crate::app::is_sample(d)).cloned().collect();
         let what = match tag {
             Tag::Author => "Learned your writing",
-            Tag::Other => "Learned what your significant others say",
             Tag::Text => "Loaded training text",
         };
         self.start_training(paths, tag, base, what)
@@ -144,9 +143,8 @@ impl AppState {
                         // and the engine comes back here (messages sent
                         // meanwhile queue again).
                         let Outcome { engine, documents, note } = *outcome;
-                        // Settled with the live Fink settings, as the chat engine was.
+                        // Applied with the live settings, as the chat engine was.
                         let live = delacroix_core::Config {
-                            fink: self.config.fink.clone(),
                             learn_from_chat: self.config.learn_from_chat,
                             ..engine.config().clone()
                         };
@@ -220,13 +218,6 @@ impl AppState {
     pub fn load_state(&mut self, path: &Path) {
         match store::load(path) {
             Ok(engine) => {
-                let mut config = engine.config().clone();
-                config.fink.enabled = false;
-                let engine = engine.with_config(config);
-                if let Err(reason) = engine.config().check_application_method() {
-                    self.status = reason.into();
-                    return;
-                }
                 self.cancel_training();
                 self.documents = engine.model().documents.clone();
                 self.config = engine.config().clone();

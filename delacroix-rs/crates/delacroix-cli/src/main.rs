@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! delacroix-cli train [--config cfg.json]
-//!                   [--author PATH]... [--other PATH]... [PATH]... --out state.delacroix
+//!                   [--author PATH]... [PATH]... --out state.delacroix
 //! delacroix-cli ask STATE "query" [--save]
 //! delacroix-cli scale TABLE.csv      (known-answer check of a distance table)
 //! delacroix-cli measure [--cases] [--words a,b] PATH...   (the measurement test bench)
@@ -22,13 +22,11 @@ use std::time::Instant;
 
 const USAGE: &str = "usage:
   delacroix-cli train [--config cfg.json]
-                    [--author PATH]... [--other PATH]... [PATH]... --out STATE
-      PATH is a .txt/.md/.docx file or a folder; --author marks your own writing;
-      --other marks what a significant other says to you (one file per person,
-      named after them; Mom@3.txt makes Mom three times as significant)
+                    [--author PATH]... [PATH]... --out STATE
+      PATH is a .txt/.md/.docx file or a folder; --author marks your own writing
   delacroix-cli ask STATE \"query\" [--save]
-      answers in its own words; --save keeps what the input did to the mind
-      (messages settled, the thought swinging)
+      answers in its own words; --save keeps what the input's messages
+      ('A is B') did to the map
   delacroix-cli scale TABLE.csv
       known-answer check: scale a distance table (first row and column are the
       names), keep every axis, and test that the coordinates rebuild the table
@@ -72,11 +70,7 @@ fn run(args: &[String]) -> Result<()> {
         Some("bench") => bench(&args[1..]),
         Some("benchmark") => benchmark(&args[1..]),
         Some("config") => {
-            let mut defaults = serde_json::to_value(Config::default())?;
-            if let Some(fields) = defaults.as_object_mut() {
-                fields.remove("fink");
-            }
-            println!("{}", serde_json::to_string_pretty(&defaults)?);
+            println!("{}", serde_json::to_string_pretty(&Config::default())?);
             Ok(())
         }
         Some(cmd) if !matches!(cmd, "help" | "--help" | "-h") => bail!("unknown command {cmd}"),
@@ -93,7 +87,7 @@ fn documents(path: &Path, tag: Tag) -> Result<Vec<Document>> {
         return Ok(read_folder(path, tag)?);
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok(vec![Document::from_file(name, read_document(path)?, tag)])
+    Ok(vec![Document::new(name, read_document(path)?, tag)])
 }
 
 fn value<'a>(args: &'a [String], i: &mut usize, flag: &str) -> Result<&'a str> {
@@ -138,7 +132,6 @@ fn measure(args: &[String]) -> Result<()> {
                 config = serde_json::from_str(&text).context("reading the config JSON")?;
             }
             "--neurons" => config.max_neurons = value(args, &mut i, "--neurons")?.parse()?,
-            "--boundary" => config.sentence_boundary_weight = value(args, &mut i, "--boundary")?.parse()?,
             "--block" => block = value(args, &mut i, "--block")?.parse()?,
             "--words" => words = value(args, &mut i, "--words")?.split(',').map(|w| w.trim().to_string()).collect(),
             "--cases" => split_cases = true,
@@ -147,16 +140,10 @@ fn measure(args: &[String]) -> Result<()> {
         }
         i += 1;
     }
-    config.check_application_method().map_err(anyhow::Error::msg)?;
     if inputs.is_empty() {
         bail!("usage: delacroix-cli measure [--cases] [--words a,b] [--block N] PATH...");
     }
-    println!(
-        "rule: {} · window: {} · {} neurons",
-        config.distance.name(),
-        config.window_shape.name(),
-        config.max_neurons
-    );
+    println!("{} neurons", config.max_neurons);
     for path in &inputs {
         let docs = if split_cases { cases(path)? } else { documents(path, Tag::Text)? };
         let start = Instant::now();
@@ -211,7 +198,6 @@ fn train(args: &[String]) -> Result<()> {
         match args[i].as_str() {
             "--out" => out = Some(PathBuf::from(value(args, &mut i, "--out")?)),
             "--author" => docs.extend(documents(Path::new(value(args, &mut i, "--author")?), Tag::Author)?),
-            "--other" => docs.extend(documents(Path::new(value(args, &mut i, "--other")?), Tag::Other)?),
             "--config" => {
                 let text = std::fs::read_to_string(value(args, &mut i, "--config")?)?;
                 config = serde_json::from_str(&text).context("reading the config JSON")?;
@@ -221,8 +207,6 @@ fn train(args: &[String]) -> Result<()> {
         }
         i += 1;
     }
-    config.fink.enabled = false;
-    config.check_application_method().map_err(anyhow::Error::msg)?;
     let out = out.context("--out STATE is required")?;
     if docs.is_empty() {
         bail!("no documents given");
@@ -253,16 +237,6 @@ fn train(args: &[String]) -> Result<()> {
         rt.max_error_real_only
     );
     eprintln!("(geometry: {})", delacroix_core::accel::report());
-    for inf in &engine.state().influences {
-        println!(
-            "{} (significance {}) says you are {}: SELF moved from {:.2} to {:.2} away from that.",
-            inf.name,
-            inf.significance,
-            inf.labels.join(", "),
-            inf.before,
-            inf.after
-        );
-    }
     Ok(())
 }
 
@@ -320,10 +294,6 @@ fn ask(args: &[String]) -> Result<()> {
         }
     }
     let engine = store::load(&state)?;
-    let mut config = engine.config().clone();
-    config.fink.enabled = false;
-    let engine = engine.with_config(config);
-    engine.config().check_application_method().map_err(anyhow::Error::msg)?;
     let start = Instant::now();
     let (reply, digest) = engine.answer(&query);
     let took = start.elapsed();

@@ -4,10 +4,6 @@
 //! ("only", "who", "could", "said") do not take neuron slots from the content
 //! words that carry meaning. With only a short stopword list, a novel's most
 //! frequent "concepts" are fillers and the Galileo space fills up with them.
-//!
-//! First-person words stay listed: in the author's writing they become `SELF`
-//! before the list is consulted, and the same holds for second-person words
-//! in what significant others say (see [`crate::text::Voice`]).
 
 /// Function words, auxiliaries, contractions and conversational fillers.
 pub const EXCLUDE: &str = "\

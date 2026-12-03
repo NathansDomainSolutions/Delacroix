@@ -1,10 +1,8 @@
 //! The vocabulary: one neuron per word, interned as `u32` ids.
 //!
 //! Words are ordered by frequency (descending), ties alphabetically, and capped
-//! at `max_neurons`. `SELF` and included words are pinned: they are never capped
-//! away (`SELF` replaces the last kept word if needed).
+//! at `max_neurons`. Included words are pinned: they are never capped away.
 
-use crate::text::SELF;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +18,7 @@ pub struct Vocab {
 impl Vocab {
     /// Build from tokenized documents in one counting pass.
     ///
-    /// `pinned` words (e.g. `SELF`, the include list) are kept whenever they
+    /// `pinned` words (the include list) are kept whenever they
     /// occur, even if the cap would otherwise drop them.
     pub fn build<S: AsRef<str>>(docs: &[Vec<S>], max_neurons: usize, pinned: &[String]) -> Vocab {
         let mut freq: FxHashMap<&str, u64> = FxHashMap::default();
@@ -31,7 +29,7 @@ impl Vocab {
         }
         let mut ranked: Vec<(&str, u64)> = freq.into_iter().collect();
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
-        let is_pinned = |w: &str| w == SELF || pinned.iter().any(|p| p == w);
+        let is_pinned = |w: &str| pinned.iter().any(|p| p == w);
         let n_pinned = ranked.iter().filter(|(w, _)| is_pinned(w)).count();
         let free_slots = max_neurons.saturating_sub(n_pinned);
         let mut kept_free = 0;
@@ -91,11 +89,6 @@ impl Vocab {
         self.index.get(word).copied()
     }
 
-    /// The id of `SELF`, if the author's writing produced it.
-    pub fn self_id(&self) -> Option<u32> {
-        self.id(SELF)
-    }
-
     /// Ids of the known tokens; unknown tokens are dropped.
     pub fn encode<S: AsRef<str>>(&self, tokens: &[S]) -> Vec<u32> {
         tokens.iter().filter_map(|t| self.id(t.as_ref())).collect()
@@ -113,10 +106,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn self_replaces_last_kept_word() {
-        let docs = vec![vec!["a", "a", "a", "b", "b", "c", SELF]];
-        let v = Vocab::build(&docs, 2, &[]);
-        assert_eq!(v.words(), &["a".to_string(), SELF.to_string()]);
+    fn pinned_word_replaces_last_kept_word() {
+        let docs = vec![vec!["a", "a", "a", "b", "b", "c", "z"]];
+        let v = Vocab::build(&docs, 2, &["z".to_string()]);
+        assert_eq!(v.words(), &["a".to_string(), "z".to_string()]);
     }
 
     #[test]

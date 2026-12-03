@@ -3,14 +3,10 @@
 //! A small rule parser (regular expressions, no NLP library) turns assertions
 //! into forces on concepts: "A is B" pulls A and B together, "A is not B"
 //! pushes them apart, "A remains the same" adds mass.
-//!
-//! A message from a significant other about the user ("you are brave") is a
-//! label: it pulls the self point toward the labelled role, while the role
-//! itself stays put (Lemert's labelling, Woelfel & Fink 1980, pp. 166–167).
 
 use crate::config::Config;
 use crate::dynamics::Dynamics;
-use crate::text::{normalize, Tokenizer, Voice, SELF};
+use crate::text::{normalize, Tokenizer};
 use crate::vocab::Vocab;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -57,9 +53,6 @@ pub struct Message {
     pub objects: Vec<String>,
     /// Impulse size (or mass added).
     pub force: f64,
-    /// Who said it, for messages from significant others.
-    #[serde(default)]
-    pub speaker: Option<String>,
 }
 
 impl Message {
@@ -71,19 +64,6 @@ impl Message {
             Kind::Like => Direction::Toward,
             Kind::Remains => Direction::Mass,
         }
-    }
-
-    /// Is this a significant other's label for the user (a message from a
-    /// speaker that names `SELF`)?
-    pub fn is_label(&self) -> bool {
-        self.speaker.is_some()
-            && self.kind != Kind::Remains
-            && self.subjects.iter().chain(&self.objects).any(|c| c == SELF)
-    }
-
-    /// The labels of a label message: every concept except `SELF`.
-    pub fn labels(&self) -> Vec<String> {
-        self.concepts().into_iter().filter(|c| c != SELF).collect()
     }
 
     /// Every concept the message names.
@@ -113,9 +93,9 @@ fn patterns() -> &'static Patterns {
 
 const QUESTION_WORDS: [&str; 7] = ["what", "who", "why", "how", "where", "when", "which"];
 
-/// Parse one sentence. `voice` decides which words are `SELF`. Concepts must
-/// be in the vocabulary; a sentence that matches no pattern yields `None`.
-pub fn parse(sentence: &str, voice: Voice, tok: &Tokenizer, vocab: &Vocab, config: &Config) -> Option<Message> {
+/// Parse one sentence. Concepts must be in the vocabulary; a sentence that
+/// matches no pattern yields `None`.
+pub fn parse(sentence: &str, tok: &Tokenizer, vocab: &Vocab, config: &Config) -> Option<Message> {
     let trimmed = sentence.trim();
     if trimmed.ends_with('?') {
         return None;
@@ -127,7 +107,7 @@ pub fn parse(sentence: &str, voice: Voice, tok: &Tokenizer, vocab: &Vocab, confi
     }
     let concepts = |phrase: &str| -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for t in tok.tokenize_in(phrase, voice) {
+        for t in tok.tokenize(phrase) {
             if vocab.id(&t).is_some() && !out.contains(&t) {
                 out.push(t);
             }
@@ -143,7 +123,6 @@ pub fn parse(sentence: &str, voice: Voice, tok: &Tokenizer, vocab: &Vocab, confi
             subjects,
             objects: Vec::new(),
             force: config.message_force,
-            speaker: None,
         });
     }
     let (caps, hortatory) = match p.hortatory.captures(&clean) {
@@ -196,7 +175,7 @@ pub fn parse(sentence: &str, voice: Voice, tok: &Tokenizer, vocab: &Vocab, confi
     } else {
         Kind::Existential
     };
-    Some(Message { text: trimmed.to_string(), kind, subjects, objects, force, speaker: None })
+    Some(Message { text: trimmed.to_string(), kind, subjects, objects, force })
 }
 
 /// Stage a message on the dynamics ([`Dynamics::move_to_destination`]
@@ -206,15 +185,6 @@ pub fn apply(msg: &Message, vocab: &Vocab, dynamics: &mut Dynamics) -> Vec<u32> 
     let (subjects, objects) = (ids(&msg.subjects), ids(&msg.objects));
     let mut all = subjects.clone();
     all.extend(objects.iter().filter(|o| !subjects.contains(o)));
-    if let (true, Some(me)) = (msg.is_label(), vocab.self_id()) {
-        let labels: Vec<u32> = all.iter().copied().filter(|&c| c != me).collect();
-        if !labels.is_empty() {
-            let target = dynamics.centre(&labels);
-            let force = if msg.kind == Kind::Negation { -msg.force } else { msg.force };
-            dynamics.shift(&[me], &target, force, &labels);
-        }
-        return all;
-    }
     match msg.direction() {
         Direction::Converge => dynamics.converge_on(&all, msg.force),
         Direction::Diverge => dynamics.converge_on(&all, -msg.force),

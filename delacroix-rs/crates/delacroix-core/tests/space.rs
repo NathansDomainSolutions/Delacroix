@@ -1,7 +1,6 @@
 //! §9 Space: MDS, imaginary axes, warp, inconsistency, distances.
 
-use delacroix_core::mat::Mat32;
-use delacroix_core::space::{distances, inconsistency, Space};
+use delacroix_core::space::{inconsistency, Space};
 use approx::assert_abs_diff_eq;
 
 fn euclid(p: &[(f64, f64)]) -> Vec<f64> {
@@ -51,12 +50,6 @@ fn curved_space_keeps_imaginary_axes() {
     assert!(s.warp() > 1.0);
     let inc = inconsistency(&d, 3, 1e-9);
     assert!(inc.iter().all(|&x| x > 0.0), "{inc:?}");
-}
-
-#[test]
-fn distances_from_links() {
-    let w = Mat32::from_vec(3, vec![0.0, 0.5, -1.0, 0.5, 0.0, 0.0, -1.0, 0.0, 0.0]).unwrap();
-    assert_eq!(distances(&w, 2.0), vec![0.0, 1.0, 4.0, 1.0, 0.0, 2.0, 4.0, 2.0, 0.0]);
 }
 
 #[test]

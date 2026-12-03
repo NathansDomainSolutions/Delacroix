@@ -35,7 +35,7 @@
 use crate::activation::{spread, SpreadParams};
 use crate::engine::Engine;
 use crate::grammar::{Grammar, Token};
-use crate::text::{Tokenizer, Voice};
+use crate::text::Tokenizer;
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -190,8 +190,7 @@ pub fn tokens(engine: &Engine, test_text: &str, prompt: usize) -> Tokens {
         .model()
         .documents
         .iter()
-        .filter(|d| d.teaches_style())
-        .flat_map(|d| g.chain(&d.text, d.tag.voice(), &tok, vocab))
+        .flat_map(|d| g.chain(&d.text, &tok, vocab))
         .collect();
     let mut surfaces: Vec<String> = (0..g.end()).map(|t| g.surface(t, vocab).to_string()).collect();
     surfaces.extend([".".to_string(), "<other>".to_string()]);
@@ -203,7 +202,7 @@ pub fn tokens(engine: &Engine, test_text: &str, prompt: usize) -> Tokens {
         budget_bytes: memory(engine).total_bytes,
         prompt,
         train,
-        test: g.chain(test_text, Voice::Text, &tok, vocab),
+        test: g.chain(test_text, &tok, vocab),
     }
 }
 

@@ -110,7 +110,8 @@ the dynamics.
 
 These were decided by Oscar. Keep them; do not reopen them without asking him.
 
-**The map (link → map route), the default.**
+**The map (link → map route).** (The self-link and diagonal rules here are
+superseded by §12.)
 - Each concept's self-link is *measured while reading*, as Pony's `hebb`
   does since January 1993 (`win += av_i·av_j·h` including `i = j`): a concept
   co-firing with itself adds its activation squared. This is the diagonal of
@@ -205,3 +206,34 @@ of production. Keep them; do not reopen them without asking Oscar.
   app's settings.
 - Rules §1–§4, §6 and §8 are unchanged: every eigenvalue kept, no
   normalisation, no Procrustes, Hebbian only, directed `W` kept.
+
+## 12. One way of thinking (decided by Oscar, December 2026)
+
+These supersede the conflicting parts of §7, §10 and §11. Keep them; do not
+reopen them without asking Oscar.
+
+- **No self-links.** Hebb's rule never wires a neuron to itself; `W` has a
+  zero diagonal. A diagonal measured while reading makes the scalar products
+  a sum of outer products `a aᵀ` (positive semidefinite), so the map is
+  always flat (0 imaginary axes, warp 1). That rule is removed.
+- **The map**: Huey's computed diagonal without the square root,
+  `S_ii = Σ_k |λ_k| v_ik²` from the eigendecomposition of `W`, then the
+  triangle rule `d² = S_ii + S_jj − 2 S_ij` × the criterion unit, global
+  double-centring, one eigendecomposition, every axis kept. Mass is vector
+  length `√S_ii`. Measured on The Green Mile (1000 neurons): 788 real and 212
+  imaginary axes, warp 1.0749, round trip 3.8e-13 on every axis, split-half
+  reliability 0.929.
+- **Reading**: CATPAC's box window (slide 1, decay per step). The other
+  window shapes are removed; measured on the new map they tied or did worse
+  (temporal 0.929, Gaussian 0.927, tent 0.927, jittered 0.920), and Oscar
+  prefers the crisp rule.
+- **Removed**: the `SELF` concept, attitudes and decisions, significant
+  others ("import a speaker"), labels and credibility, Fink's layer (springs
+  and oscillators), the other distance rules, raw spreading, transfer-function
+  choices, presets, link recency, weight decay and sentence-boundary weights.
+  They are in git history.
+- Word order beyond `F` and the counted grammar is to come from a Hebbian
+  phase channel (each word's position in its sentence as a phase; links store
+  learned phase differences): a complement to the Galileo map, kept as its own
+  type, never mixed with the geometric imaginary axes (§5).
+

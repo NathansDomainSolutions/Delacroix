@@ -2,34 +2,35 @@
 //! pp. 116–119]: masses, the chat messages, and the motion of every concept
 //! since the last training.
 //!
+//! Assertions in the training text ("A is B") move the rest positions before
+//! the map is shown, weighted by `text_force`: all act at once, from the same
+//! starting positions, by the inertia rule ([`crate::dynamics`]), so the
+//! result does not depend on the order of the sentences.
+//!
 //! The new map is used exactly as measured: it is **not** rotated onto the
 //! previous one (no Procrustes, CLAUDE.md §3), and the space does not shrink
-//! toward its centroid (Woelfel's shrinking-space forgetting is gone; in
-//! Fink's model forgetting is the stiffness of old links decaying). A
+//! toward its centroid. A
 //! concept's motion is the change in its distances to the concepts both maps
 //! share, which does not depend on either map's orientation.
 
-use crate::beliefs::imprint;
 use crate::compare::concept_changes;
 use crate::dynamics::Dynamics;
 use crate::engine::{Engine, LoggedMessage, Model, Motion, Source, State};
-use crate::messages::{Kind, Message};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::messages::{self, Kind, Message};
+use std::collections::BTreeSet;
 
 /// Masses, rest positions, the message log, motion since the last training.
 pub(crate) fn carry_over(
     model: &Model,
     prev: Option<&Engine>,
     text_messages: Vec<Message>,
-    significance: &BTreeMap<String, f64>,
+    len2: &[f64],
 ) -> State {
     let cfg = &model.config;
     let vocab = &model.vocab;
     let extra_mass = prev.map(|p| p.state().extra_mass.clone()).unwrap_or_default();
-    // Mass is vector length: √(measured self-link), before centring.
-    let n = vocab.len();
-    let links: Vec<f64> = model.w.data().iter().map(|&x| x as f64).collect();
-    let mut mass = crate::fink::masses(&links, n);
+    // Mass is vector length: √S_ii, the computed diagonal before centring.
+    let mut mass: Vec<f64> = len2.iter().map(|x| x.max(0.0).sqrt().max(1e-9)).collect();
     for m in text_messages.iter().filter(|m| m.kind == Kind::Remains) {
         for id in m.subjects.iter().filter_map(|s| vocab.id(s)) {
             mass[id as usize] += m.force;
@@ -41,15 +42,17 @@ pub(crate) fn carry_over(
         }
     }
     let mut work = Dynamics::new(model.space.points(), mass.clone());
-    let influences = imprint(&mut work, &text_messages, significance, vocab, &model.w, cfg);
-    let dynamics = Dynamics::new(work.rest, mass);
-    let _ = cfg;
+    for m in text_messages.iter().filter(|m| m.kind != Kind::Remains) {
+        messages::apply(&Message { force: m.force * cfg.text_force, ..m.clone() }, vocab, &mut work);
+    }
+    work.move_to_destination(&model.w, cfg.elasticity);
+    let dynamics = Dynamics::new(work.current, mass);
     let mut messages: Vec<LoggedMessage> = prev
         .map(|p| p.state().messages.iter().filter(|m| m.source == Source::Chat).cloned().collect())
         .unwrap_or_default();
     messages.extend(text_messages.into_iter().map(|message| LoggedMessage { message, source: Source::Text }));
     let Some(p) = prev else {
-        return State { dynamics, messages, extra_mass, influences, ..State::default() };
+        return State { dynamics, messages, extra_mass, ..State::default() };
     };
     let pairs: Vec<(usize, usize)> =
         vocab.words().iter().enumerate().filter_map(|(i, w)| p.vocab().id(w).map(|j| (i, j as usize))).collect();
@@ -68,7 +71,5 @@ pub(crate) fn carry_over(
         })
         .collect();
     motion.sort_by(|a, b| b.rms.total_cmp(&a.rms).then_with(|| a.word.cmp(&b.word)));
-    // Message springs are tied to the old map's concepts; the messages stay in
-    // the log. The clock restarts at the end of the new reading.
-    State { dynamics, motion, new_words, messages, free: BTreeSet::new(), extra_mass, influences, ..State::default() }
+    State { dynamics, motion, new_words, messages, free: BTreeSet::new(), extra_mass }
 }

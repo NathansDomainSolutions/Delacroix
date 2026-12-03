@@ -1,19 +1,22 @@
 //! The Galileo space [Woelfel & Fink 1980, ch. 4].
 //!
-//! Distances between concepts come from the links by the rule in
-//! [`DistanceRule`]. Nothing taken from the data rescales them (CLAUDE.md §2):
-//! no division by the largest link, no frequency adjustment, no unit-length
-//! profiles. By default (Oscar's route) the measured links `S`, with each
-//! concept's measured self-link on the diagonal, are scalar products, and
+//! The Hebbian links `W` have no self-links (zero diagonal). Each concept's
+//! diagonal, its squared vector length, is computed from the links by
+//! Huey's rule: eigendecompose `W` and set `S_ii = Σ_k |λ_k| v_ik²`. With
+//! the off-diagonal links as measured, `S` is the scalar-product matrix, and
 //! Woelfel's triangle rule gives the squared distances
-//! `d²(i,j) = S(i,i) + S(j,j) − 2·S(i,j)`; a negative `d²` is an imaginary
-//! distance and is kept. Classical (Torgerson) multidimensional scaling of
-//! the signed squared distances gives the coordinates.
-//! Human meaning is curved, so the *full* spectrum is kept: negative
-//! eigenvalues give imaginary axes, and squared distances are
-//! `Σ_real Δ² − Σ_imaginary Δ²`.
+//! `d²(i,j) = S_ii + S_jj − 2 S_ij` (times the fixed criterion unit); a
+//! negative `d²` is an imaginary distance and is kept. Classical (Torgerson)
+//! scaling of the signed squared distances gives the coordinates, and the
+//! *full* spectrum is kept: negative eigenvalues give imaginary axes, and
+//! squared distances are `Σ_real Δ² − Σ_imaginary Δ²`.
+//!
+//! Why this space can curve: a diagonal measured while reading makes `S` a
+//! sum of outer products `a aᵀ`, positive semidefinite, so its map is always
+//! flat. The computed diagonal is not tied to the links that way, so the
+//! links' own disagreements show up as imaginary axes. Nothing taken from the
+//! data rescales anything (CLAUDE.md §2).
 
-use crate::config::DistanceRule;
 use crate::mat::Mat32;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -195,41 +198,28 @@ pub struct Space {
     pub imag: Coords,
 }
 
-/// Signed squared Galileo distances from the measured links, by the
-/// configured rule. `s` is the symmetric `n × n` link matrix (row-major) with
-/// the measured self-links on the diagonal; `criterion` is the fixed unit.
-pub fn squared_distances_by(s: &[f64], n: usize, criterion: f64, rule: DistanceRule) -> Vec<f64> {
-    match rule {
-        DistanceRule::Triangle => triangle(&scaled(s, criterion), n),
-        DistanceRule::HueyRoot => triangle(&huey_diagonal(&scaled(s, criterion), n, true), n),
-        DistanceRule::HueySquare => triangle(&huey_diagonal(&scaled(s, criterion), n, false), n),
-        DistanceRule::Direct => {
-            let w = Mat32::from_vec(n, s.iter().map(|&x| x as f32).collect()).expect("n × n");
-            distances(&w, criterion).into_iter().map(|d| d * d).collect()
-        }
-        DistanceRule::Pony => triangle(&scaled(&pony(s), criterion), n),
+/// Signed squared Galileo distances from the links `w` (symmetric `n × n`,
+/// row-major; any diagonal is ignored), and each concept's computed squared
+/// length `S_ii` (see [`lengths`]). `criterion` is the fixed unit.
+pub fn squared_distances(w: &[f64], n: usize, criterion: f64) -> (Vec<f64>, Vec<f64>) {
+    let len2 = lengths(w, n);
+    let mut s: Vec<f64> = w.iter().map(|x| x * criterion).collect();
+    for i in 0..n {
+        s[i * n + i] = len2[i] * criterion;
     }
+    (triangle(&s, n), len2)
 }
 
-/// Pony's `norm` then `squash`: subtract the grand mean of every entry
-/// (the diagonal included), then `sign(w)·ln(100·(|w| + 1))`, zeros kept.
-pub fn pony(s: &[f64]) -> Vec<f64> {
-    let mean = s.iter().sum::<f64>() / s.len().max(1) as f64;
-    s.iter()
-        .map(|&w| {
-            let w = w - mean;
-            if w == 0.0 {
-                0.0
-            } else {
-                w.signum() * (100.0 * (w.abs() + 1.0)).ln()
-            }
-        })
-        .collect()
-}
-
-/// The links times the fixed unit (Pony's `BIGEIG` multiplies by 100 too).
-fn scaled(s: &[f64], unit: f64) -> Vec<f64> {
-    s.iter().map(|x| x * unit).collect()
+/// Huey's computed diagonal (`export_S`, without its square root):
+/// eigendecompose the links with a zero diagonal and take
+/// `S_ii = Σ_k |λ_k| v_ik²`, each concept's squared vector length.
+pub fn lengths(w: &[f64], n: usize) -> Vec<f64> {
+    let mut zero = w.to_vec();
+    for i in 0..n {
+        zero[i * n + i] = 0.0;
+    }
+    let Some((vals, vecs)) = crate::accel::current().symmetric_eigen(&zero, n) else { return vec![0.0; n] };
+    (0..n).map(|i| (0..n).map(|k| vals[k].abs() * vecs[k * n + i] * vecs[k * n + i]).sum()).collect()
 }
 
 /// Woelfel's triangle rule on scalar products: `d²(i,j) = S_ii + S_jj − 2 S_ij`
@@ -245,25 +235,6 @@ pub fn triangle(s: &[f64], n: usize) -> Vec<f64> {
         }
     }
     d2
-}
-
-/// Huey's computed diagonal (`export_S`, `eigenvector_diagonal = True`):
-/// eigendecompose the links with a zero diagonal and set
-/// `S_ii = √(Σ_k |λ_k| v_ik²)` (`root`, Huey's code) or `Σ_k |λ_k| v_ik²`
-/// (without the square root). For comparison only: the default measures the
-/// diagonal while reading instead of computing it afterwards.
-pub fn huey_diagonal(s: &[f64], n: usize, root: bool) -> Vec<f64> {
-    let mut zero = s.to_vec();
-    for i in 0..n {
-        zero[i * n + i] = 0.0;
-    }
-    let Some((vals, vecs)) = crate::accel::current().symmetric_eigen(&zero, n) else { return zero };
-    let mut out = zero;
-    for i in 0..n {
-        let x: f64 = (0..n).map(|k| vals[k].abs() * vecs[k * n + i] * vecs[k * n + i]).sum();
-        out[i * n + i] = if root { x.sqrt() } else { x };
-    }
-    out
 }
 
 /// The links thought spreads through, centred on their grand mean as Pony's
@@ -321,29 +292,7 @@ impl RoundTrip {
     }
 }
 
-/// Galileo distances from direct links on a fixed standard:
-/// `D = criterion · (1 − clip(W, −1, 1))`, zero diagonal. This is the old
-/// measured rule without its normalisation (no division by √(nᵢnⱼ), none by
-/// the text's largest link): `criterion` is a fixed unit, never together.
-pub fn distances(w: &Mat32, criterion: f64) -> Vec<f64> {
-    let n = w.n();
-    let mut d = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..n {
-            if i != j {
-                d[i * n + j] = criterion * (1.0 - (w.get(i, j) as f64).clamp(-1.0, 1.0));
-            }
-        }
-    }
-    d
-}
-
 impl Space {
-    /// Classical MDS of a links matrix (see [`distances`]).
-    pub fn from_weights(w: &Mat32, criterion: f64, tol: f64) -> Result<Space, SpaceError> {
-        Space::from_distances(&distances(w, criterion), w.n(), tol)
-    }
-
     /// Classical (Torgerson) MDS of distances (squared, then
     /// [`Space::from_squared`]).
     pub fn from_distances(d: &[f64], n: usize, tol: f64) -> Result<Space, SpaceError> {

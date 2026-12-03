@@ -8,34 +8,14 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
-use crate::text::Voice;
 
 /// What kind of text a document is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tag {
-    /// Training text: Delacroix learns which words go together, their order,
-    /// and its sentence skeletons from it.
+    /// Training text.
     Text,
-    /// The user's own words (the chat): first-person words become `SELF`.
+    /// The user's own words (the chat, when it is learned from).
     Author,
-    /// What a significant other says to the user: their "you" is `SELF`, and
-    /// their labels pull the self point (Woelfel & Fink 1980, pp. 153, 167).
-    Other,
-}
-
-impl Tag {
-    /// Who is speaking in a document with this tag.
-    pub fn voice(self) -> Voice {
-        match self {
-            Tag::Text => Voice::Text,
-            Tag::Author => Voice::Author,
-            Tag::Other => Voice::Other,
-        }
-    }
-}
-
-fn one() -> f64 {
-    1.0
 }
 
 /// One training document.
@@ -45,54 +25,19 @@ pub struct Document {
     pub name: String,
     /// The full text.
     pub text: String,
-    /// Text, author or a significant other (the speaker is `name`).
+    /// Training text or the user's own words.
     pub tag: Tag,
-    /// How much this speaker matters to the user (significant others only).
-    #[serde(default = "one")]
-    pub significance: f64,
 }
 
 impl Document {
     /// Build a document.
     pub fn new(name: impl Into<String>, text: impl Into<String>, tag: Tag) -> Self {
-        Document { name: name.into(), text: text.into(), tag, significance: 1.0 }
+        Document { name: name.into(), text: text.into(), tag }
     }
 
-    /// Words of a significant other; `name` is the speaker.
-    pub fn other(name: impl Into<String>, text: impl Into<String>, significance: f64) -> Self {
-        Document { significance, ..Document::new(name, text, Tag::Other) }
-    }
-
-    /// The speaker's name for a significant other: the file name without its
-    /// extension or significance ("Mom.txt" and "Mom@3.txt" → "Mom").
-    pub fn speaker(&self) -> &str {
-        let stem = self.name.rsplit_once('.').map_or(self.name.as_str(), |(stem, _)| stem);
-        stem.split_once('@').map_or(stem, |(name, _)| name).trim()
-    }
-
-    /// A document read from a file. For significant others, a file named
-    /// `Name@N.txt` gives the speaker significance `N` (default 1).
-    pub fn from_file(name: impl Into<String>, text: impl Into<String>, tag: Tag) -> Self {
-        let name = name.into();
-        let mut d = Document::new(name.clone(), text, tag);
-        if tag == Tag::Other {
-            let stem = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem);
-            if let Some(w) = stem.split_once('@').and_then(|(_, w)| w.trim().parse::<f64>().ok()) {
-                d.significance = if w.is_finite() && w > 0.0 { w } else { 1.0 };
-            }
-        }
-        d
-    }
-
-    /// Is this the author's own writing?
+    /// Is this the user's own writing?
     pub fn is_author(&self) -> bool {
         self.tag == Tag::Author
-    }
-
-    /// Does this document teach word order and sentence skeletons? Training
-    /// text and the chat do; significant others only move the self point.
-    pub fn teaches_style(&self) -> bool {
-        self.tag != Tag::Other
     }
 }
 
@@ -167,7 +112,7 @@ pub fn read_folder(dir: &Path, tag: Tag) -> Result<Vec<Document>, ReadError> {
         .map(|p| {
             let text = read_document(&p)?;
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            Ok(Document::from_file(name, text, tag))
+            Ok(Document::new(name, text, tag))
         })
         .collect()
 }
@@ -271,14 +216,6 @@ pub fn synthetic_text(bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn significant_other_file_names() {
-        let d = Document::from_file("Mom@3.txt", "You are brave.", Tag::Other);
-        assert_eq!((d.speaker(), d.significance), ("Mom", 3.0));
-        let d = Document::from_file("Coach.md", "You are lazy.", Tag::Other);
-        assert_eq!((d.speaker(), d.significance), ("Coach", 1.0));
-    }
 
     #[test]
     fn docx_paragraphs_and_entities() {

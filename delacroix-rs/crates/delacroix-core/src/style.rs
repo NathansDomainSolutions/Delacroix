@@ -38,7 +38,7 @@ pub fn skeleton(sentence: &str, tok: &Tokenizer) -> (String, usize) {
     for m in word_regex().find_iter(&source) {
         out.push_str(&source[last..m.start()]);
         let lower = m.as_str().to_lowercase();
-        if tok.is_stopword(&lower) || tok.is_first_person(&lower) {
+        if tok.is_stopword(&lower) {
             out.push_str(m.as_str());
         } else {
             out.push_str(SLOT);
@@ -96,7 +96,7 @@ pub fn order_by_flow(concepts: &[u32], f: &Mat32) -> Vec<u32> {
 /// Compose a sentence from activated concepts (rank order) in the author's
 /// style. `None` if no skeleton fits.
 pub fn compose(ranked: &[u32], skeletons: &[Skeleton], f: &Mat32, vocab: &Vocab) -> Option<String> {
-    let available: Vec<u32> = ranked.iter().copied().filter(|&c| Some(c) != vocab.self_id()).collect();
+    let available: Vec<u32> = ranked.to_vec();
     // Prefer the most frequent skeleton with at least two slots: a book's most
     // frequent shape is a one-word sentence ("Percy."), which says nothing.
     let fits = |s: &&Skeleton| s.slots <= available.len();

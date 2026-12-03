@@ -3,7 +3,7 @@
 //! without a window.
 //!
 //! Training is automatic: loading training data trains at once, and a
-//! setting that needs a new map (neurons, `SELF`) retrains shortly after the
+//! setting that needs a new map (neurons) retrains shortly after the
 //! last change. There is no Train button.
 
 use crate::oresme::OresmeState;
@@ -73,8 +73,8 @@ pub enum Tab {
     Clusters,
     /// Displacement since the last training.
     Motion,
-    /// Distances from SELF, masses.
-    SelfTab,
+    /// Masses (vector lengths).
+    Mass,
     /// Sentence skeletons.
     Style,
     /// Parsed messages.
@@ -256,14 +256,11 @@ impl AppState {
         )
     }
 
-    /// Settings that need no retraining (Fink's layer) take effect in the
-    /// trained engine at once.
+    /// Settings that need no retraining take effect in the trained engine at
+    /// once.
     pub fn sync_live_settings(&mut self) {
-        if self.engine.config().fink != self.config.fink
-            || self.engine.config().learn_from_chat != self.config.learn_from_chat
-        {
+        if self.engine.config().learn_from_chat != self.config.learn_from_chat {
             let live = Config {
-                fink: self.config.fink.clone(),
                 learn_from_chat: self.config.learn_from_chat,
                 ..self.engine.config().clone()
             };
@@ -298,13 +295,6 @@ impl AppState {
     pub fn set_neurons(&mut self, n: usize) {
         self.config.max_neurons = n.max(MIN_NEURONS);
         self.status = format!("{} neurons: relearning…", self.config.max_neurons);
-        self.retrain_soon();
-    }
-
-    /// Switch the SELF concept on or off (retrains automatically).
-    pub fn set_use_self(&mut self, on: bool) {
-        self.config.use_self = on;
-        self.status = if on { "SELF on: relearning…".into() } else { "SELF off: relearning…".into() };
         self.retrain_soon();
     }
 
@@ -398,18 +388,6 @@ impl AppState {
         } else {
             if self.worker.busy() {
                 self.pending_messages.extend(digest.messages.iter().cloned());
-            }
-            if engine.state().settlings.len() > from.state().settlings.len() {
-                if let Some(s) = engine.state().settlings.last() {
-                    let camps = s
-                        .camps
-                        .as_ref()
-                        .map_or(String::new(), |c| format!(" ({} | {})", c[0].join(", "), c[1].join(", ")));
-                    self.note(format!(
-                        "Settled by {}{camps} in {:.0} cycles, {} cognitive responses.",
-                        s.ended_by, s.cycles, s.responses
-                    ));
-                }
             }
             if from.dynamics().current != engine.dynamics().current {
                 self.thinking.glide(rows(&from.dynamics().current), rows(&engine.dynamics().current), self.clock);

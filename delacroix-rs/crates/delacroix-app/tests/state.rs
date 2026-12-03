@@ -51,14 +51,12 @@ fn a_reply_comes_first_and_the_mind_digests_it_after() {
     assert!(s.last.as_ref().is_some_and(|r| !r.selected.is_empty()));
     assert!(s.thinking.activation(100.1).is_some(), "watch it think");
     assert!(s.thinking.activation(1100.0).is_some(), "the final activation stays visible");
-    assert!(s.engine.state().osc.is_empty(), "a normal reply skips oscillators");
     let before = s.engine.dynamics().current.clone();
     s.notes = true;
     s.send_text("knowledge is very light");
     s.wait_for_reply();
     assert!(s.history.iter().any(|l| l.who == Who::Note && l.text.starts_with("Message")));
     assert_ne!(s.engine.dynamics().current, before, "the message moves concepts to their destination");
-    assert!(s.engine.state().settlings.is_empty());
     assert!(s.engine.dynamics().velocity.data.iter().all(|v| *v == 0.0));
 }
 
@@ -249,17 +247,17 @@ fn a_line_digested_while_the_live_settings_change_still_settles() {
     let (a, b) = (s.engine.vocab().word(3).to_string(), s.engine.vocab().word(10).to_string());
     let said = format!("{a} is {b}");
     s.send_text(&said);
-    // The reply arrives and digesting starts; then a Fink setting changes,
+    // The reply arrives and digesting starts; then a live setting changes,
     // replacing the engine the digest started from.
     while s.last.is_none() {
         s.poll();
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    s.config.fink.damping += 0.1;
+    s.config.learn_from_chat = !s.config.learn_from_chat;
     s.sync_live_settings();
     s.wait_for_reply();
     assert!(s.engine.state().messages.iter().any(|m| m.message.text == said), "{said} was digested on the new engine");
-    assert_eq!(s.engine.config().fink.damping, s.config.fink.damping);
+    assert_eq!(s.engine.config().learn_from_chat, s.config.learn_from_chat);
 }
 
 #[test]
@@ -280,49 +278,27 @@ fn a_training_started_while_digesting_keeps_the_message() {
 }
 
 #[test]
-fn fink_settings_changed_during_training_are_kept() {
+fn live_settings_changed_during_training_are_kept() {
     let mut s = ready();
     let go = held_training(&mut s);
-    s.config.fink.think_cycles = 7.0;
+    s.config.learn_from_chat = !s.config.learn_from_chat;
     go.send(()).unwrap();
     s.wait_for_worker();
-    assert_eq!(s.engine.config().fink.think_cycles, 7.0);
+    assert_eq!(s.engine.config().learn_from_chat, s.config.learn_from_chat);
 }
 
 #[test]
-fn importing_a_speaker_on_first_launch_keeps_the_sample() {
+fn importing_your_writing_on_first_launch_keeps_the_sample() {
     let mut s = ready();
-    let dir = temp_dir("speaker");
-    let mom = dir.join("Mom.txt");
-    std::fs::write(&mom, "You are brave. You shine like the stars.").unwrap();
-    s.load_paths(vec![mom], Tag::Other);
+    let dir = temp_dir("author");
+    let mine = dir.join("diary.txt");
+    std::fs::write(&mine, "The stars shine over my garden. I love the garden lanterns.").unwrap();
+    s.load_paths(vec![mine], Tag::Author);
     s.wait_for_worker();
-    assert!(s.documents.iter().any(|d| d.name == "sample.txt"), "the sample still teaches the grammar");
-    assert!(s.documents.iter().any(|d| d.tag == Tag::Other));
+    assert!(s.documents.iter().any(|d| d.name == "sample.txt"), "your writing is added to the sample");
+    assert!(s.documents.iter().any(|d| d.tag == Tag::Author));
     s.send_text("stars light");
     s.wait_for_reply();
     assert!(!said(&s).starts_with("I cannot"), "{}", said(&s));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn training_text_replaces_the_sample_even_after_a_speaker() {
-    let mut s = ready();
-    let dir = temp_dir("speaker-then-text");
-    let (mom, text) = (dir.join("Mom.txt"), dir.join("lanterns.txt"));
-    std::fs::write(&mom, "You are brave. You shine like the stars.").unwrap();
-    std::fs::write(&text, "Lanterns glow in the garden. The garden keeps its lanterns lit.").unwrap();
-    s.load_paths(vec![mom], Tag::Other);
-    s.wait_for_worker();
-    assert!(s.sample_only(), "a speaker teaches no grammar: the sample stays");
-    s.load_paths(vec![text], Tag::Text);
-    s.wait_for_worker();
-    assert!(!s.sample_only());
-    assert!(
-        s.documents.iter().all(|d| d.name != "sample.txt"),
-        "{:?}",
-        s.documents.iter().map(|d| &d.name).collect::<Vec<_>>()
-    );
-    assert!(s.documents.iter().any(|d| d.tag == Tag::Other), "the speaker is kept");
     std::fs::remove_dir_all(dir).unwrap();
 }

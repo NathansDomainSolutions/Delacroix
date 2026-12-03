@@ -96,13 +96,6 @@ fn a_second_sentence_says_what_the_first_left_out() {
 }
 
 #[test]
-fn i_think_is_the_users_own_message() {
-    let e = Engine::train(vec![Document::new("t", TEXT, Tag::Text)], Config::default(), None, &|_, _| {}).unwrap();
-    let (r, _) = e.answer("I think the cat is the dog");
-    assert!(r.messages.iter().all(|m| m.message.speaker.is_none()), "{:?}", r.messages);
-}
-
-#[test]
 fn predictions_use_the_sentence_prefix() {
     let e = engine();
     let g = &e.model().grammar;

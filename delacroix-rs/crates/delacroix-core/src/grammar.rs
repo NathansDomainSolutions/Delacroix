@@ -45,7 +45,7 @@
 //! grouped by k-means. Determiners, prepositions, pronouns, past-tense verbs
 //! and nouns separate without being told what any of them are.
 
-use crate::text::{normalize, sentences, Tokenizer, Voice, SELF};
+use crate::text::{normalize, sentences, Tokenizer};
 use crate::vocab::Vocab;
 use regex::Regex;
 use rustc_hash::FxHashMap;
@@ -193,14 +193,13 @@ impl Grammar {
         self.words.binary_search_by(|w| w.as_str().cmp(word)).ok().map(|k| self.neurons + k as u32)
     }
 
-    /// Learn from documents, each with the voice it was written in. `vocab`
-    /// gives the content neurons.
-    pub fn learn<'a>(texts: impl IntoIterator<Item = (&'a str, Voice)>, tok: &Tokenizer, vocab: &Vocab) -> Grammar {
+    /// Learn from documents. `vocab` gives the content neurons.
+    pub fn learn<'a>(texts: impl IntoIterator<Item = &'a str>, tok: &Tokenizer, vocab: &Vocab) -> Grammar {
         // Pieces as written, per sentence, per document: (lowercase, starts
         // with a capital).
         type Sentence = Vec<(String, bool)>;
-        let mut docs: Vec<(Vec<Sentence>, Voice)> = Vec::new();
-        for (text, voice) in texts {
+        let mut docs: Vec<Vec<Sentence>> = Vec::new();
+        for text in texts {
             let mut said = Vec::new();
             for s in sentences(text) {
                 let s = s.replace('\u{2019}', "'");
@@ -213,32 +212,30 @@ impl Grammar {
                     said.push(pieces);
                 }
             }
-            docs.push((said, voice));
+            docs.push(said);
         }
-        let content = |w: &str, voice: Voice| -> Option<u32> {
-            tok.concept_in(w, voice).filter(|c| c != SELF).and_then(|c| vocab.id(&c))
-        };
-        let is_small = |w: &str| tok.is_stopword(w) || tok.is_person_word(w) || PUNCTUATION.contains(&w);
+        let content = |w: &str| -> Option<u32> { tok.concept(w).and_then(|c| vocab.id(&c)) };
+        let is_small = |w: &str| tok.is_stopword(w) || PUNCTUATION.contains(&w);
         let mut small: Vec<String> = docs
             .iter()
-            .flat_map(|(ss, v)| ss.iter().flatten().map(move |p| (p, *v)))
-            .filter(|((w, _), v)| content(w, *v).is_none() && is_small(w))
-            .map(|((w, _), _)| w.clone())
+            .flat_map(|ss| ss.iter().flatten())
+            .filter(|(w, _)| content(w).is_none() && is_small(w))
+            .map(|(w, _)| w.clone())
             .collect();
         small.sort();
         small.dedup();
         let mut g = Grammar { neurons: vocab.len() as u32, words: small, ..Grammar::default() };
         let (end, other, n) = (g.end(), g.other(), g.tokens());
-        let token = |w: &str, voice: Voice| content(w, voice).or_else(|| g.grammar_token(w)).unwrap_or(other);
+        let token = |w: &str| content(w).or_else(|| g.grammar_token(w)).unwrap_or(other);
         let mut uni = vec![0u32; n];
         let mut caps = vec![(0u32, 0u32); n];
         let mut counts: Vec<FxHashMap<(u128, Token), u32>> = vec![FxHashMap::default(); ORDER - 1];
         let mut total = 0u64;
-        for (said, voice) in &docs {
+        for said in &docs {
             let mut chain: Vec<Token> = Vec::new();
             for s in said {
                 for (k, (w, cap)) in s.iter().enumerate() {
-                    let t = token(w, *voice);
+                    let t = token(w);
                     if k > 0 {
                         let c = &mut caps[t as usize];
                         c.0 += *cap as u32;
@@ -324,7 +321,7 @@ impl Grammar {
     /// A text as the chain of tokens [`Grammar::learn`] reads: every sentence's
     /// pieces (leading punctuation skipped), then `END`. A word that is
     /// neither a neuron nor a grammar word of this grammar becomes `OTHER`.
-    pub fn chain(&self, text: &str, voice: Voice, tok: &Tokenizer, vocab: &Vocab) -> Vec<Token> {
+    pub fn chain(&self, text: &str, tok: &Tokenizer, vocab: &Vocab) -> Vec<Token> {
         let mut chain = Vec::new();
         for s in sentences(text) {
             let s = s.replace('\u{2019}', "'");
@@ -335,8 +332,7 @@ impl Grammar {
                 .skip_while(|w| PUNCTUATION.contains(&w.as_str()))
             {
                 let t = tok
-                    .concept_in(&w, voice)
-                    .filter(|c| c != SELF)
+                    .concept(&w)
                     .and_then(|c| vocab.id(&c))
                     .or_else(|| self.grammar_token(&w))
                     .unwrap_or_else(|| self.other());
@@ -369,8 +365,7 @@ impl Grammar {
         let mut history = vec![self.end()];
         for piece in piece_regex().find_iter(context) {
             let word = normalize(piece.as_str());
-            let token = tok.concept_in(&word, Voice::Author)
-                .filter(|w| w != SELF)
+            let token = tok.concept(&word)
                 .and_then(|w| vocab.id(&w))
                 .or_else(|| self.grammar_token(&word))
                 .unwrap_or_else(|| self.other());
@@ -383,7 +378,7 @@ impl Grammar {
         let mut words: Vec<_> = (0..self.end())
             .filter(|&t| !self.is_punctuation(t))
             .map(|t| (self.surface(t, vocab), self.p_after(&heard, t)))
-            .filter(|&(word, p)| word != SELF && p > 0.0)
+            .filter(|&(_, p)| p > 0.0)
             .collect();
         words.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(b.0)));
         words.truncate(limit);
@@ -639,7 +634,7 @@ mod tests {
     fn tiny() -> (Grammar, Vocab) {
         let vocab = Vocab::from_parts(vec!["cat".into(), "dog".into(), "sat".into(), "mat".into()], vec![3, 2, 3, 2]);
         let text = "The cat sat on the mat. The dog sat on the mat, quietly. The cat sat.";
-        let g = Grammar::learn([(text, Voice::Text)], &Tokenizer::default(), &vocab);
+        let g = Grammar::learn([text], &Tokenizer::default(), &vocab);
         (g, vocab)
     }
 

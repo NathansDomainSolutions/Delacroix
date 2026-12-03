@@ -14,12 +14,8 @@ fn skeletons_are_counted() {
 }
 
 #[test]
-fn training_text_gives_skeletons_but_significant_others_do_not() {
+fn training_text_gives_skeletons() {
     let text = "The stars shine over the gardens. The gardens glow under the stars. Stars and gardens.";
     let e = Engine::train(vec![Document::new("t", text, Tag::Text)], Config::default(), None, &|_, _| {}).unwrap();
     assert!(e.model().skeletons.iter().any(|s| s.template == "The {} {} over the {}."), "{:?}", e.model().skeletons);
-
-    let other = Document::new("Mom.txt", "You are brave. You shine like the stars.", Tag::Other);
-    let e = Engine::train(vec![other], Config::default(), None, &|_, _| {}).unwrap();
-    assert!(e.model().skeletons.is_empty(), "significant others do not teach style");
 }

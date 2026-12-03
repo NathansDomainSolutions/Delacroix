@@ -5,7 +5,7 @@
 
 use delacroix_core::direction::SkewSpectrum;
 use delacroix_core::space::signed_sqrt;
-use delacroix_core::{Config, DistanceRule, Document, Engine, Tag, SELF};
+use delacroix_core::{Config, Document, Engine, Tag};
 
 fn cases(name: &str, tag: Tag) -> Vec<Document> {
     let path = format!("{}/../../examples/known/texts/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -18,8 +18,8 @@ fn cases(name: &str, tag: Tag) -> Vec<Document> {
         .collect()
 }
 
-fn train(docs: Vec<Document>, rule: DistanceRule) -> Engine {
-    Engine::train(docs, Config { distance: rule, ..Config::default() }, None, &|_, _| {}).unwrap()
+fn train(docs: Vec<Document>) -> Engine {
+    Engine::train(docs, Config::default(), None, &|_, _| {}).unwrap()
 }
 
 fn d(e: &Engine, a: &str, b: &str) -> f64 {
@@ -29,7 +29,7 @@ fn d(e: &Engine, a: &str, b: &str) -> f64 {
 
 #[test]
 fn ice_then_cream_is_common_cream_then_ice_is_rare() {
-    let e = train(cases("ice_cream.txt", Tag::Text), DistanceRule::Triangle);
+    let e = train(cases("ice_cream.txt", Tag::Text));
     let f = &e.model().f;
     let (ice, cream) = (e.vocab().id("ice").unwrap() as usize, e.vocab().id("cream").unwrap() as usize);
     let (forward, backward) = (f.get(ice, cream), f.get(cream, ice));
@@ -42,26 +42,23 @@ fn ice_then_cream_is_common_cream_then_ice_is_rare() {
 }
 
 #[test]
-fn hot_and_iced_tea_near_me_lukewarm_far() {
-    let e = train(cases("tea.txt", Tag::Author), DistanceRule::Triangle);
-    let (hot, iced, luke) = (d(&e, SELF, "hot"), d(&e, SELF, "iced"), d(&e, SELF, "lukewarm"));
-    assert!(hot < luke && iced < luke, "SELF–hot {hot}, SELF–iced {iced}, SELF–lukewarm {luke}");
-    // The measured route is a Gram matrix, so its map is flat: the tea
-    // inconsistency that a judged distance table shows (examples/known/tea.csv)
-    // cannot appear here as an imaginary axis.
-    assert!(e.model().space.eigenvalues.iter().all(|&x| x >= -1e-10));
+fn hot_and_iced_tea_are_loved_lukewarm_is_not() {
+    // Hot and iced tea both sit near "love", lukewarm far from it, though
+    // lukewarm lies between hot and iced in temperature. No flat map can
+    // place an ideal point that way; the curved map can.
+    let e = train(cases("tea.txt", Tag::Text));
+    let (hot, iced, luke) = (d(&e, "love", "hot"), d(&e, "love", "iced"), d(&e, "love", "lukewarm"));
+    assert!(hot < luke && iced < luke, "love–hot {hot}, love–iced {iced}, love–lukewarm {luke}");
+    let (_, imag, _) = e.model().space.spectrum_counts();
+    assert!(imag > 0, "the tea map is curved: warp {}", e.warp());
+    eprintln!("tea: love–hot {hot:.3}, love–iced {iced:.3}, love–lukewarm {luke:.3}, hot–iced {:.3}, warp {:.4}, {imag} imaginary axes", d(&e, "hot", "iced"), e.warp());
 }
 
 #[test]
 fn jamaica_cuba_russia() {
     // Geography links Jamaica and Cuba, politics links Cuba and Russia, and
     // Jamaica and Russia never meet (Tversky's example).
-    for rule in DistanceRule::ALL {
-        let e = train(cases("islands.txt", Tag::Text), rule);
-        let (jc, cr, jr) = (d(&e, "jamaica", "cuba"), d(&e, "cuba", "russia"), d(&e, "jamaica", "russia"));
-        assert!(jc < jr && cr < jr, "{rule:?}: J–C {jc}, C–R {cr}, J–R {jr}");
-        if rule == DistanceRule::Triangle {
-            assert!(jr <= jc + cr + 1e-9, "a flat map keeps the triangle inequality");
-        }
-    }
+    let e = train(cases("islands.txt", Tag::Text));
+    let (jc, cr, jr) = (d(&e, "jamaica", "cuba"), d(&e, "cuba", "russia"), d(&e, "jamaica", "russia"));
+    assert!(jc < jr && cr < jr, "J–C {jc}, C–R {cr}, J–R {jr}");
 }
