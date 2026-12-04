@@ -655,7 +655,7 @@ checksum = "930c7171c8df9fb1782bdf9b918ed9ed2d33d1d22300abb754f9085bc48bf8e8"
 
 [[package]]
 name = "delacroix-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "delacroix-core",
  "delacroix-gpu",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "delacroix-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "delacroix-core",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "delacroix-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "approx",
  "bincode",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "delacroix-gpu"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cudarc",
  "delacroix-core",

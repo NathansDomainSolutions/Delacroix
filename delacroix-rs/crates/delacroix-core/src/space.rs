@@ -201,25 +201,43 @@ pub struct Space {
 /// Signed squared Galileo distances from the links `w` (symmetric `n × n`,
 /// row-major; any diagonal is ignored), and each concept's computed squared
 /// length `S_ii` (see [`lengths`]). `criterion` is the fixed unit.
-pub fn squared_distances(w: &[f64], n: usize, criterion: f64) -> (Vec<f64>, Vec<f64>) {
-    let len2 = lengths(w, n);
+pub fn squared_distances(w: &[f64], n: usize, criterion: f64) -> Result<(Vec<f64>, Vec<f64>), SpaceError> {
+    let len2 = lengths(w, n)?;
     let mut s: Vec<f64> = w.iter().map(|x| x * criterion).collect();
     for i in 0..n {
         s[i * n + i] = len2[i] * criterion;
     }
-    (triangle(&s, n), len2)
+    Ok((triangle(&s, n), len2))
 }
 
 /// Huey's computed diagonal (`export_S`, without its square root):
 /// eigendecompose the links with a zero diagonal and take
 /// `S_ii = Σ_k |λ_k| v_ik²`, each concept's squared vector length.
-pub fn lengths(w: &[f64], n: usize) -> Vec<f64> {
-    let mut zero = w.to_vec();
-    for i in 0..n {
-        zero[i * n + i] = 0.0;
+///
+/// Unlinked concepts (zero row) have length zero and are excluded from the
+/// eigendecomposition so a large degenerate zero block cannot stall the solver.
+/// If the eigensolver fails this is an error, never a stand-in diagonal: a
+/// zero length for every concept would make every beat come out ATYPICAL.
+pub fn lengths(w: &[f64], n: usize) -> Result<Vec<f64>, SpaceError> {
+    let active: Vec<usize> = (0..n).filter(|&i| (0..n).any(|j| j != i && w[i * n + j] != 0.0)).collect();
+    let m = active.len();
+    if m == 0 {
+        return Ok(vec![0.0; n]);
     }
-    let Some((vals, vecs)) = crate::accel::current().symmetric_eigen(&zero, n) else { return vec![0.0; n] };
-    (0..n).map(|i| (0..n).map(|k| vals[k].abs() * vecs[k * n + i] * vecs[k * n + i]).sum()).collect()
+    let mut sub = vec![0.0; m * m];
+    for (a, &i) in active.iter().enumerate() {
+        for (b, &j) in active.iter().enumerate().skip(a + 1) {
+            let v = w[i * n + j];
+            sub[a * m + b] = v;
+            sub[b * m + a] = v;
+        }
+    }
+    let (vals, vecs) = crate::accel::current().symmetric_eigen(&sub, m).ok_or(SpaceError::NoConvergence)?;
+    let mut out = vec![0.0; n];
+    for (a, &i) in active.iter().enumerate() {
+        out[i] = (0..m).map(|k| vals[k].abs() * vecs[k * m + a] * vecs[k * m + a]).sum();
+    }
+    Ok(out)
 }
 
 /// Woelfel's triangle rule on scalar products: `d²(i,j) = S_ii + S_jj − 2 S_ij`

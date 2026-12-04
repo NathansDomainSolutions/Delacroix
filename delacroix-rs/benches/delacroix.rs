@@ -46,7 +46,7 @@ fn hebb(c: &mut Criterion) {
 /// The map's signed squared distances for a link matrix.
 fn d2(w: &Mat32) -> Vec<f64> {
     let s: Vec<f64> = w.data().iter().map(|&x| x as f64).collect();
-    squared_distances(&s, w.n(), 100.0).0
+    squared_distances(&s, w.n(), 100.0).expect("eigensolver converged").0
 }
 
 fn mds(c: &mut Criterion) {

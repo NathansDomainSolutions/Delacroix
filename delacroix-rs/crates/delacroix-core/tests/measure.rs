@@ -26,7 +26,7 @@ fn the_map_is_the_triangle_rule_on_hueys_computed_diagonal() {
     let n = space.n();
     assert!(w.zero_diagonal(), "no self-links");
     let links: Vec<f64> = w.data().iter().map(|&x| x as f64).collect();
-    let len2 = lengths(&links, n);
+    let len2 = lengths(&links, n).unwrap();
     for i in 0..n {
         for j in i + 1..n {
             let want = 100.0 * (len2[i] + len2[j] - 2.0 * w.get(i, j) as f64);
@@ -48,7 +48,7 @@ fn links_that_disagree_give_imaginary_axes() {
         w[i * n + j] = 1.0;
         w[j * n + i] = 1.0;
     }
-    let (d2, _) = squared_distances(&w, n, 100.0);
+    let (d2, _) = squared_distances(&w, n, 100.0).unwrap();
     let s = Space::from_squared(&d2, n, 1e-9).unwrap();
     let (_, imag, _) = s.spectrum_counts();
     assert!(imag > 0, "eigenvalues {:?}", s.eigenvalues);
@@ -82,4 +82,41 @@ fn new_comes_before_york() {
 fn person_words_are_not_concepts() {
     let e = engine(Config::default());
     assert!(["we", "our", "i"].iter().all(|w| e.vocab().id(w).is_none()));
+}
+
+#[test]
+fn unlinked_concepts_are_excluded_from_lengths_and_get_zero() {
+    assert_eq!(lengths(&[], 0).unwrap(), Vec::<f64>::new());
+    assert_eq!(lengths(&[5.0, 0.0, 0.0, 9.0], 2).unwrap(), vec![0.0, 0.0]);
+
+    // Embed a 4-concept linked graph inside a matrix with mostly unlinked concepts.
+    let sub = [
+        0.0, 2.0, 0.5, 0.0,
+        2.0, 0.0, 1.5, 0.0,
+        0.5, 1.5, 0.0, 3.0,
+        0.0, 0.0, 3.0, 0.0,
+    ];
+    let want = lengths(&sub, 4).unwrap();
+
+    let n = 600;
+    let slots = [3, 120, 411, 598];
+    let mut big = vec![0.0; n * n];
+    // Diagonal entries on unlinked concepts must still be ignored.
+    big[0] = 42.0;
+    for (a, &i) in slots.iter().enumerate() {
+        for (b, &j) in slots.iter().enumerate() {
+            big[i * n + j] = sub[a * 4 + b];
+        }
+    }
+    let got = lengths(&big, n).unwrap();
+    for i in 0..n {
+        if let Some(a) = slots.iter().position(|&s| s == i) {
+            assert!((got[i] - want[a]).abs() < 1e-12, "slot {i}: {} vs {}", got[i], want[a]);
+        } else {
+            assert_eq!(got[i], 0.0);
+        }
+    }
+    let (d2, _) = squared_distances(&big, n, 100.0).unwrap();
+    let space = Space::from_squared(&d2, n, 1e-9).unwrap();
+    assert!(space.round_trip(&d2).passes());
 }

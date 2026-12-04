@@ -175,7 +175,7 @@ impl Engine {
             rayon::join(|| train_links(&streams, n, &config), || train_order(&ordered, n, &config));
         let w = Mat32::from_vec(n, links.iter().map(|&x| x as f32).collect()).expect("n × n");
         progress(0.45, "Measuring the Galileo space");
-        let (d2, len2) = space::squared_distances(&links, n, config.criterion_distance);
+        let (d2, len2) = space::squared_distances(&links, n, config.criterion_distance)?;
         let space = Space::from_squared(&d2, n, config.eigen_tolerance)?;
         let roundtrip = space.round_trip(&d2);
         progress(0.7, "Clusters and inconsistency");
